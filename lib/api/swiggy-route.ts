@@ -1,11 +1,23 @@
 import { NextResponse } from 'next/server';
-import { SwiggyReauthRequiredError, SwiggyToolError } from '@/lib/swiggy/errors';
+import { SwiggyCartCapExceededError, SwiggyReauthRequiredError, SwiggyToolError } from '@/lib/swiggy/errors';
 
 export function handleSwiggyRouteError(error: unknown) {
   if (error instanceof SwiggyReauthRequiredError) {
     return NextResponse.json(
       { error: 'reauth_required', message: error.message },
       { status: 401 },
+    );
+  }
+
+  if (error instanceof SwiggyCartCapExceededError) {
+    return NextResponse.json(
+      {
+        error: 'cart_cap_exceeded',
+        message: error.message,
+        amountInr: error.amountInr,
+        capInr: error.capInr,
+      },
+      { status: 422 },
     );
   }
 

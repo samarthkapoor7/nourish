@@ -41,6 +41,13 @@ export const SWIGGY_REDIRECT_URI =
 /** Cosmetic only - shown nowhere except inside the DCR request body. */
 export const SWIGGY_CLIENT_NAME = process.env.SWIGGY_CLIENT_NAME ?? 'Nourish';
 
+/**
+ * Swiggy Builders Club v1 hard cap on Food cart/order value (beta
+ * restriction, not user-configurable) - see place_food_order docs:
+ * "Order placement is NOT allowed for cart values of ₹1000 or more."
+ */
+export const SWIGGY_FOOD_CART_CAP_INR = 1000;
+
 /** Cookie holding the opaque session id; see lib/swiggy/session.ts. */
 export const SWIGGY_SESSION_COOKIE = 'swiggy_session_id';
 

@@ -11,13 +11,35 @@ import type {
 import { scoreMeal } from '@/lib/engine/scoring';
 import { getDefaultUserSettings } from '@/lib/user-settings';
 import { getSwiggyAddressOptions, searchSwiggyMenu } from '@/services/restaurant.service';
+import {
+  dishNutritionKey,
+  getDishNutritionEstimates,
+  type DishNutritionEstimate,
+} from '@/services/nutrition.service';
+import { extractItemRestaurantId, extractItemRestaurantName } from '@/lib/swiggy/mappers';
+
+interface DiscoveredMenuItem {
+  id?: string;
+  name?: string;
+  price?: number;
+  imageUrl?: string;
+  isVeg?: boolean;
+  restaurantName?: string;
+  restaurantId?: string;
+  description?: string;
+}
 
 function toMealRecommendation(
-  item: { id?: string; name?: string; price?: number; imageUrl?: string; isVeg?: boolean; restaurantName?: string; restaurantId?: string },
+  item: DiscoveredMenuItem,
   index: number,
+  estimate: DishNutritionEstimate | undefined,
 ): MealRecommendation {
+  const hasEstimate = estimate !== undefined;
+
   return {
     id: `live-${item.restaurantId ?? 'nearby'}-${item.id ?? index}-${index}`,
+    restaurantId: item.restaurantId ?? '',
+    itemId: item.id ?? '',
     name: item.name ?? `Meal ${index + 1}`,
     restaurantName: item.restaurantName ?? 'Nearby restaurant',
     imageUrl:
@@ -26,11 +48,14 @@ function toMealRecommendation(
     rating: Number((4.2 + (index % 6) * 0.1).toFixed(1)),
     etaMinutes: 14 + (index % 6) * 4,
     distanceKm: Number((1 + index * 0.25).toFixed(1)),
-    calories: 260 + (index % 6) * 75,
-    proteinGrams: 20 + (index % 6) * 6,
+    calories: hasEstimate ? estimate.calories : 0,
+    proteinGrams: hasEstimate ? estimate.proteinGrams : 0,
+    carbsGrams: estimate?.carbsGrams,
+    fatGrams: estimate?.fatGrams,
     price: item.price ?? 250,
     isVeg: Boolean(item.isVeg),
     healthScore: 80 + (index % 6) * 3,
+    isEstimated: hasEstimate,
     tags: [],
   };
 }
@@ -106,7 +131,48 @@ export const restaurantDiscoveryAgent: AgentModule<
     });
 
     const items = (menu.items ?? menu.menuItems ?? []).slice(0, 60);
-    return items.map(toMealRecommendation).filter((m) => (vegOnly ? m.isVeg : true));
+
+    const discovered: DiscoveredMenuItem[] = items.map((item) => {
+      const record = item as Record<string, unknown>;
+      return {
+        id: item.id,
+        name: item.name,
+        price: item.price,
+        imageUrl: typeof record.imageUrl === 'string' ? record.imageUrl : undefined,
+        isVeg: record.isVeg === true,
+        // Same defensive extraction as mapSwiggyMenuItem (lib/swiggy/mappers.ts) -
+        // search_menu can mix dishes from several restaurants, and the exact
+        // per-item field isn't pinned to a schema in Swiggy's docs.
+        restaurantName: extractItemRestaurantName(record),
+        restaurantId: extractItemRestaurantId(record),
+        description: typeof record.description === 'string' ? record.description : undefined,
+      };
+    });
+
+    const estimates = await getDishNutritionEstimates(
+      discovered
+        .filter((item) => item.restaurantId && item.id)
+        .map((item) => ({
+          restaurantId: item.restaurantId!,
+          itemId: item.id!,
+          name: item.name ?? 'Dish',
+          restaurantName: item.restaurantName ?? 'Restaurant',
+          description: item.description,
+          isVeg: item.isVeg,
+        })),
+    );
+
+    return discovered
+      .map((item, index) =>
+        toMealRecommendation(
+          item,
+          index,
+          item.restaurantId && item.id
+            ? estimates.get(dishNutritionKey({ restaurantId: item.restaurantId, itemId: item.id }))
+            : undefined,
+        ),
+      )
+      .filter((m) => (vegOnly ? m.isVeg : true));
   },
 };
 
@@ -174,6 +240,14 @@ export const nutritionPlannerAgent: AgentModule<
   },
 };
 
+/**
+ * Deliberately does NOT touch the Swiggy cart or place any order - carts
+ * are only ever built on demand from an explicit user action (see
+ * buildSwiggyCartForMeal / confirmAndPlaceSwiggyOrder in
+ * services/restaurant.service.ts), never during plan generation. This
+ * runs from both the on-demand route and a scheduled background job with
+ * no user present, so it must stay read-only and honest about that.
+ */
 export const executionAgent: AgentModule<
   { plan: DailyPlan },
   { steps: AgentEvent[]; checkoutUrl: string }
@@ -182,32 +256,13 @@ export const executionAgent: AgentModule<
   async run({ plan }) {
     const query = encodeURIComponent(`${plan.lunch?.name ?? ''} ${plan.dinner?.name ?? ''}`.trim());
     const checkoutUrl = `https://www.swiggy.com/search?query=${query}`;
-    const now = new Date();
 
     const steps: AgentEvent[] = [
       {
         id: randomUUID(),
-        timestamp: now.toISOString(),
-        type: 'OrderExecutionStarted',
-        message: 'Executing order flow with Swiggy MCP',
-      },
-      {
-        id: randomUUID(),
-        timestamp: now.toISOString(),
-        type: 'OrderExecutionStep',
-        message: 'Searching restaurants',
-      },
-      {
-        id: randomUUID(),
-        timestamp: now.toISOString(),
-        type: 'OrderExecutionStep',
-        message: 'Applying best coupon and delivery slot',
-      },
-      {
-        id: randomUUID(),
-        timestamp: now.toISOString(),
-        type: 'OrderExecutionBlocked',
-        message: 'Waiting for payment approval',
+        timestamp: new Date().toISOString(),
+        type: 'PlanGenerated',
+        message: 'Plan ready - order each meal individually when you want it.',
       },
     ];
 

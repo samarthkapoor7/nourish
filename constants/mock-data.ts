@@ -197,6 +197,8 @@ export const MOCK_RESTAURANTS: Restaurant[] = [
 export const MOCK_MEAL_RECOMMENDATIONS: MealRecommendation[] = [
   {
     id: 'rec-1',
+    restaurantId: 'mock-rec-1',
+    itemId: 'rec-1',
     name: 'Chicken Burrito Bowl',
     restaurantName: 'Fresh Bowl',
     imageUrl: 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=600&h=400&fit=crop',
@@ -212,6 +214,8 @@ export const MOCK_MEAL_RECOMMENDATIONS: MealRecommendation[] = [
   },
   {
     id: 'rec-2',
+    restaurantId: 'mock-rec-2',
+    itemId: 'rec-2',
     name: 'Paneer Tikka Bowl',
     restaurantName: 'The Green Bowl',
     imageUrl: 'https://images.unsplash.com/photo-1585937421612-70a008356fbe?w=600&h=400&fit=crop',
@@ -227,6 +231,8 @@ export const MOCK_MEAL_RECOMMENDATIONS: MealRecommendation[] = [
   },
   {
     id: 'rec-3',
+    restaurantId: 'mock-rec-3',
+    itemId: 'rec-3',
     name: 'Greek Yogurt Parfait',
     restaurantName: 'Snack Lab',
     imageUrl: 'https://images.unsplash.com/photo-1488477181946-6428a0291777?w=600&h=400&fit=crop',
@@ -242,6 +248,8 @@ export const MOCK_MEAL_RECOMMENDATIONS: MealRecommendation[] = [
   },
   {
     id: 'rec-4',
+    restaurantId: 'mock-rec-4',
+    itemId: 'rec-4',
     name: 'Grilled Salmon Plate',
     restaurantName: 'MealFit Kitchen',
     imageUrl: 'https://images.unsplash.com/photo-1467003909585-2f8a72700288?w=600&h=400&fit=crop',
@@ -257,6 +265,8 @@ export const MOCK_MEAL_RECOMMENDATIONS: MealRecommendation[] = [
   },
   {
     id: 'rec-5',
+    restaurantId: 'mock-rec-5',
+    itemId: 'rec-5',
     name: 'Tofu Rainbow Rice Bowl',
     restaurantName: 'Urban Veg Kitchen',
     imageUrl: 'https://images.unsplash.com/photo-1512621776951-a57141f2eefd?w=600&h=400&fit=crop',
@@ -272,6 +282,8 @@ export const MOCK_MEAL_RECOMMENDATIONS: MealRecommendation[] = [
   },
   {
     id: 'rec-6',
+    restaurantId: 'mock-rec-6',
+    itemId: 'rec-6',
     name: 'Egg White Wrap Combo',
     restaurantName: 'Protein Point',
     imageUrl: 'https://images.unsplash.com/photo-1608039755401-742074f0548d?w=600&h=400&fit=crop',
@@ -287,6 +299,8 @@ export const MOCK_MEAL_RECOMMENDATIONS: MealRecommendation[] = [
   },
   {
     id: 'rec-7',
+    restaurantId: 'mock-rec-7',
+    itemId: 'rec-7',
     name: 'Millet Khichdi Bowl',
     restaurantName: 'Satvik Meals',
     imageUrl: 'https://images.unsplash.com/photo-1546833999-b9f581a1996d?w=600&h=400&fit=crop',
@@ -302,6 +316,8 @@ export const MOCK_MEAL_RECOMMENDATIONS: MealRecommendation[] = [
   },
   {
     id: 'rec-8',
+    restaurantId: 'mock-rec-8',
+    itemId: 'rec-8',
     name: 'Grilled Chicken Salad Box',
     restaurantName: 'Lean Lunch Co.',
     imageUrl: 'https://images.unsplash.com/photo-1555939594-58d7cb561ad1?w=600&h=400&fit=crop',

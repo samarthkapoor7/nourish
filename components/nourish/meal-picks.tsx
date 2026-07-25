@@ -1,13 +1,29 @@
 'use client';
 
+import { useState } from 'react';
 import { Star, Timer } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { CardSkeleton } from '@/components/shared/card-skeleton';
 import { ErrorState } from '@/components/shared/error-state';
 import { SwiggyConnectPrompt, SwiggyFoodImage } from '@/components/swiggy/swiggy-ui';
-import { useSwiggyMenu, useSwiggyStatus } from '@/hooks/use-swiggy';
+import {
+  isSwiggyCartCapError,
+  useBuildSwiggyFoodCart,
+  usePlaceSwiggyOrder,
+  useSwiggyMenu,
+  useSwiggyStatus,
+  type SwiggyFoodCartResponse,
+} from '@/hooks/use-swiggy';
 import type { SearchFilter } from '@/components/nourish/home-header';
 import type { MealRecommendation, MenuItem } from '@/types';
 import { formatCalories, formatCurrency, formatGrams } from '@/utils/format';
@@ -31,12 +47,16 @@ const FILTER_TO_MENU_QUERY: Record<SearchFilter, string> = {
 };
 
 function mapMenuToRecommendation(index: number, item: MenuItem): MealRecommendation {
-  const derivedProtein = 22 + (index % 5) * 6;
-  const derivedCalories = 260 + (index % 5) * 75;
   const derivedEta = 15 + (index % 5) * 3;
+  const hasEstimate =
+    item.isEstimated === true && typeof item.calories === 'number' && typeof item.proteinGrams === 'number';
+  const calories = hasEstimate ? item.calories! : 0;
+  const proteinGrams = hasEstimate ? item.proteinGrams! : 0;
 
   return {
     id: `swiggy-${item.restaurantId}-${item.id}-${index}`,
+    restaurantId: item.restaurantId,
+    itemId: item.id,
     name: item.name,
     restaurantName: item.restaurantName,
     imageUrl:
@@ -45,13 +65,16 @@ function mapMenuToRecommendation(index: number, item: MenuItem): MealRecommendat
     rating: Number((4.2 + (index % 6) * 0.1).toFixed(1)),
     etaMinutes: derivedEta,
     distanceKm: Number((0.9 + index * 0.18).toFixed(1)),
-    calories: derivedCalories,
-    proteinGrams: derivedProtein,
+    calories,
+    proteinGrams,
+    carbsGrams: item.carbsGrams,
+    fatGrams: item.fatGrams,
     price: item.price,
     isVeg: Boolean(item.isVeg),
     healthScore: Math.max(74, Math.min(96, 86 + (index % 4) * 3 - (item.price > 350 ? 4 : 0))),
+    isEstimated: hasEstimate,
     tags: [
-      derivedProtein >= 36 ? 'high-protein' : '',
+      hasEstimate && proteinGrams >= 36 ? 'high-protein' : '',
       item.price <= 300 ? 'under-budget' : '',
       item.isVeg ? 'vegetarian' : '',
       derivedEta <= 20 ? 'quick-delivery' : '',
@@ -150,7 +173,62 @@ function applyFilter(
   });
 }
 
+function cartItemsSummary(cart: SwiggyFoodCartResponse['cart']) {
+  return (cart.items ?? []).map((item, index) => (
+    <div key={item.id ?? index} className="flex items-center justify-between text-sm">
+      <span className="text-muted-foreground">
+        {item.quantity ?? 1}× {item.name ?? 'Item'}
+      </span>
+      <span>{typeof item.price === 'number' ? formatCurrency(item.price) : '—'}</span>
+    </div>
+  ));
+}
+
 function DishCard({ meal }: { meal: MealRecommendation }) {
+  const [cartState, setCartState] = useState<SwiggyFoodCartResponse | null>(null);
+  const buildCart = useBuildSwiggyFoodCart();
+  const placeOrder = usePlaceSwiggyOrder();
+
+  const orderable = meal.restaurantId.length > 0 && meal.itemId.length > 0;
+
+  const handleOrder = () => {
+    if (!orderable) {
+      toast.error("Couldn't verify which restaurant this dish is from - try a more specific search.");
+      return;
+    }
+    buildCart.mutate(
+      {
+        restaurantId: meal.restaurantId,
+        restaurantName: meal.restaurantName,
+        itemId: meal.itemId,
+        price: meal.price,
+      },
+      {
+        onSuccess: (response) => setCartState(response),
+        onError: (error) => {
+          if (isSwiggyCartCapError(error)) {
+            toast.error(error.message);
+            return;
+          }
+          toast.error(error instanceof Error ? error.message : 'Could not add this to your Swiggy cart.');
+        },
+      },
+    );
+  };
+
+  const handleConfirmOrder = () => {
+    if (!cartState) return;
+    placeOrder.mutate(cartState.restaurantId, {
+      onSuccess: (response) => {
+        toast.success(response.order.message ?? 'Swiggy order placed successfully');
+        setCartState(null);
+      },
+      onError: (error) => {
+        toast.error(error instanceof Error ? error.message : 'Could not place your Swiggy order.');
+      },
+    });
+  };
+
   return (
     <article className="bg-card group overflow-hidden rounded-xl ring-1 ring-white/6 transition-shadow hover:ring-white/12">
       <div className="relative aspect-[4/3] overflow-hidden">
@@ -169,7 +247,9 @@ function DishCard({ meal }: { meal: MealRecommendation }) {
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold">{meal.name}</p>
-            <p className="text-muted-foreground truncate text-xs">{meal.restaurantName}</p>
+            <p className="text-muted-foreground truncate text-xs">
+              {meal.restaurantName || 'Restaurant unknown'}
+            </p>
           </div>
           <span className="inline-flex shrink-0 items-center gap-0.5 text-xs font-medium">
             <Star className="size-3 fill-[#FC8019] text-[#FC8019]" />
@@ -178,10 +258,23 @@ function DishCard({ meal }: { meal: MealRecommendation }) {
         </div>
 
         <div className="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-          <span>{formatCalories(meal.calories)}</span>
-          <span>·</span>
-          <span>{formatGrams(meal.proteinGrams)}</span>
-          <span>·</span>
+          {meal.isEstimated ? (
+            <>
+              <span title="Estimated by AI - Swiggy doesn't provide nutrition data">
+                {formatCalories(meal.calories)} est.
+              </span>
+              <span>·</span>
+              <span title="Estimated by AI - Swiggy doesn't provide nutrition data">
+                {formatGrams(meal.proteinGrams)} est.
+              </span>
+              <span>·</span>
+            </>
+          ) : (
+            <>
+              <span className="italic">Nutrition estimate unavailable</span>
+              <span>·</span>
+            </>
+          )}
           <span className="inline-flex items-center gap-0.5">
             <Timer className="size-3" />
             {meal.etaMinutes} mins
@@ -193,16 +286,54 @@ function DishCard({ meal }: { meal: MealRecommendation }) {
           <Button
             size="sm"
             className="h-8 rounded-lg px-3 text-xs font-semibold"
-            onClick={() => {
-              const query = encodeURIComponent(`${meal.name} ${meal.restaurantName}`);
-              window.open(`https://www.swiggy.com/search?query=${query}`, '_blank', 'noopener');
-              toast.success(`Opening ${meal.name} on Swiggy`);
-            }}
+            disabled={buildCart.isPending || !orderable}
+            title={orderable ? undefined : "Couldn't verify which restaurant this dish is from"}
+            onClick={handleOrder}
           >
-            Add
+            {buildCart.isPending ? 'Adding…' : orderable ? 'Order this' : 'Unavailable'}
           </Button>
         </div>
       </div>
+
+      <Dialog open={cartState !== null} onOpenChange={(open) => !open && setCartState(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Confirm your Swiggy order</DialogTitle>
+            <DialogDescription>
+              This places a real order on your Swiggy account - cash on delivery only.
+            </DialogDescription>
+          </DialogHeader>
+
+          {cartState && (
+            <div className="space-y-3">
+              <p className="text-sm font-medium">{cartState.cart.restaurantName ?? meal.restaurantName}</p>
+              <div className="space-y-1">{cartItemsSummary(cartState.cart)}</div>
+              <div className="flex items-center justify-between border-t pt-2 text-sm font-semibold">
+                <span>Total</span>
+                <span>
+                  {typeof cartState.cart.total === 'number'
+                    ? formatCurrency(cartState.cart.total)
+                    : formatCurrency(meal.price)}
+                </span>
+              </div>
+              {cartState.cart.availablePaymentMethods && cartState.cart.availablePaymentMethods.length > 0 && (
+                <p className="text-muted-foreground text-xs">
+                  Payment: {cartState.cart.availablePaymentMethods[0]}
+                </p>
+              )}
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setCartState(null)} disabled={placeOrder.isPending}>
+              Cancel
+            </Button>
+            <Button onClick={handleConfirmOrder} disabled={placeOrder.isPending}>
+              {placeOrder.isPending ? 'Placing order…' : 'Confirm and place order'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </article>
   );
 }

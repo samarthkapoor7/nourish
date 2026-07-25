@@ -35,6 +35,25 @@ export class SwiggyToolError extends Error {
   }
 }
 
+/**
+ * Raised before calling update_food_cart / place_food_order when the
+ * relevant price is at or over Swiggy's ₹1000 Builders Club beta cap, so
+ * the UI can show a clear reason instead of letting the MCP call fail.
+ */
+export class SwiggyCartCapExceededError extends Error {
+  readonly amountInr: number;
+  readonly capInr: number;
+
+  constructor(amountInr: number, capInr: number) {
+    super(
+      `This order (₹${amountInr}) is at or over Swiggy's ₹${capInr} cap for orders placed through this app. Use the Swiggy app directly for larger orders.`,
+    );
+    this.name = 'SwiggyCartCapExceededError';
+    this.amountInr = amountInr;
+    this.capInr = capInr;
+  }
+}
+
 /** True for the retriable bucket per the docs: generic 5xx / upstream timeouts. */
 export function isRetryableSwiggyError(error: unknown): boolean {
   if (!(error instanceof SwiggyToolError)) return false;

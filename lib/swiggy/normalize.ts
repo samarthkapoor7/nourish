@@ -1,5 +1,7 @@
 import type {
   SwiggyAddress,
+  SwiggyFetchFoodCouponsResult,
+  SwiggyFoodCartResult,
   SwiggyMenuItem,
   SwiggyRestaurant,
   SwiggyRestaurantMenuResult,
@@ -391,6 +393,25 @@ export function normalizeMenuSearchPayload(data: unknown): SwiggySearchMenuResul
   const nextOffset = typeof record.nextOffset === 'number' ? record.nextOffset : undefined;
 
   return { items, menuItems: items, nextOffset };
+}
+
+function asRecord(data: unknown): Record<string, unknown> {
+  return data && typeof data === 'object' ? (data as Record<string, unknown>) : {};
+}
+
+/**
+ * Cart/coupon payload shapes aren't pinned to a strict schema in the docs,
+ * so this just guarantees an object (never throws on a stray primitive) and
+ * leaves field access to callers via the loose SwiggyFoodCartResult type.
+ */
+export function normalizeFoodCartPayload(data: unknown): SwiggyFoodCartResult {
+  return asRecord(data) as SwiggyFoodCartResult;
+}
+
+export function normalizeFoodCouponsPayload(data: unknown): SwiggyFetchFoodCouponsResult {
+  const record = asRecord(data);
+  const coupons = findArray(data, ['coupons', 'bestCoupons', 'moreOffers']);
+  return { ...record, coupons: coupons.length > 0 ? (coupons as SwiggyFetchFoodCouponsResult['coupons']) : undefined };
 }
 
 export function normalizeRestaurantMenuPayload(data: unknown): SwiggyRestaurantMenuResult {

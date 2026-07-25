@@ -51,9 +51,15 @@ function MealCard({ meal }: { meal: MealRecommendation }) {
         </div>
 
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-white/75">
-          <span>{formatCalories(meal.calories)}</span>
+          <span>
+            {formatCalories(meal.calories)}
+            {meal.isEstimated ? ' est.' : ''}
+          </span>
           <span className="text-white/25">·</span>
-          <span>{formatGrams(meal.proteinGrams)} protein</span>
+          <span>
+            {formatGrams(meal.proteinGrams)} protein
+            {meal.isEstimated ? ' (est.)' : ''}
+          </span>
           <span className="text-white/25">·</span>
           <span className="font-medium text-white">{formatCurrency(meal.price)}</span>
           <span className="text-white/25">·</span>
