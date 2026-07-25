@@ -10,12 +10,38 @@ import {
   searchSwiggyMenu,
   searchSwiggyRestaurantsWithFallback,
 } from '@/services/restaurant.service';
+import { dishNutritionKey, getDishNutritionEstimates } from '@/services/nutrition.service';
 import { getSwiggyAddressIdFromCookies, setSwiggyAddressCookie } from '@/lib/swiggy/address';
+import type { MenuItem } from '@/types';
 
 const MENU_FALLBACK_QUERIES = ['healthy', 'popular', 'biryani', 'pizza', 'thali'];
 
 function defaultRestaurantQuery(): string {
   return 'popular';
+}
+
+/**
+ * Attaches LLM-estimated macros to real Swiggy menu items in one batched
+ * call (see services/nutrition.service.ts) - never fabricated, and items
+ * the estimator couldn't resolve are simply left without calories/protein
+ * rather than getting a fake number.
+ */
+async function withNutritionEstimates(items: MenuItem[]): Promise<MenuItem[]> {
+  const estimates = await getDishNutritionEstimates(
+    items.map((item) => ({
+      restaurantId: item.restaurantId,
+      itemId: item.id,
+      name: item.name,
+      restaurantName: item.restaurantName,
+      description: item.description,
+      isVeg: item.isVeg,
+    })),
+  );
+
+  return items.map((item) => {
+    const estimate = estimates.get(dishNutritionKey({ restaurantId: item.restaurantId, itemId: item.id }));
+    return estimate ? { ...item, ...estimate } : item;
+  });
 }
 
 function collectMenuItems(
@@ -79,7 +105,7 @@ export async function GET(request: Request) {
         );
 
         return NextResponse.json({
-          items: items.slice(0, 12),
+          items: await withNutritionEstimates(items.slice(0, 12)),
           query: requestedQuery,
           restaurantId,
         });
@@ -93,12 +119,16 @@ export async function GET(request: Request) {
 
       for (const query of [requestedQuery, ...MENU_FALLBACK_QUERIES]) {
         const directMenu = await searchSwiggyMenu({ addressId, query });
+        // This query isn't scoped to one restaurant - search_menu can mix
+        // dishes from several. Pass no fallback identity so each item keeps
+        // its own restaurant (extracted in mapSwiggyMenuItem) instead of
+        // being collapsed into a fake shared placeholder.
         const directItems = (directMenu.items ?? directMenu.menuItems ?? [])
-          .map((item) => mapSwiggyMenuItem(item, { id: 'mixed', name: 'Nearby' }))
+          .map((item) => mapSwiggyMenuItem(item, { id: '', name: '' }))
           .slice(0, 12);
 
         if (directItems.length > 0) {
-          return NextResponse.json({ items: directItems, query });
+          return NextResponse.json({ items: await withNutritionEstimates(directItems), query });
         }
       }
 
@@ -118,7 +148,7 @@ export async function GET(request: Request) {
       );
 
       const items = menuResults.flat().slice(0, 12);
-      return NextResponse.json({ items, query: requestedQuery });
+      return NextResponse.json({ items: await withNutritionEstimates(items), query: requestedQuery });
     }
 
     return NextResponse.json({ error: 'Unknown resource' }, { status: 400 });

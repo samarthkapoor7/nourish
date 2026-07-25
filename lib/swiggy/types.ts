@@ -161,3 +161,90 @@ export interface SwiggyRestaurantMenuResult {
   restaurantName?: string;
   [field: string]: unknown;
 }
+
+// ---------------------------------------------------------------------------
+// Food cart + order (update_food_cart, get_food_cart, fetch_food_coupons,
+// apply_food_coupon, place_food_order)
+// ---------------------------------------------------------------------------
+
+export interface SwiggyCartItemInput {
+  itemId: string;
+  quantity: number;
+}
+
+export interface SwiggyUpdateFoodCartParams {
+  restaurantId: string;
+  cartItems: SwiggyCartItemInput[];
+  addressId: string;
+  /** Not always returned by the cart API - pass through so the UI can show it. */
+  restaurantName?: string;
+}
+
+export interface SwiggyGetFoodCartParams {
+  addressId: string;
+  restaurantName?: string;
+}
+
+export interface SwiggyFoodCartItem {
+  id?: string;
+  name?: string;
+  quantity?: number;
+  price?: number;
+  [field: string]: unknown;
+}
+
+export interface SwiggyFoodCartCouponApplied {
+  coupon_discount?: number;
+  [field: string]: unknown;
+}
+
+/**
+ * Loosely typed per the docs (no strict schema published). `total` is the
+ * field callers should treat as the authoritative cart value for cap checks.
+ */
+export interface SwiggyFoodCartResult {
+  items?: SwiggyFoodCartItem[];
+  total?: number;
+  subtotal?: number;
+  deliveryFee?: number;
+  restaurantId?: string;
+  restaurantName?: string;
+  availablePaymentMethods?: string[];
+  offers?: { coupon_applied?: SwiggyFoodCartCouponApplied };
+  [field: string]: unknown;
+}
+
+export interface SwiggyFetchFoodCouponsParams {
+  restaurantId: string;
+  addressId: string;
+  couponCode?: string;
+}
+
+export interface SwiggyFoodCoupon {
+  code?: string;
+  requiresOnlinePayment?: boolean;
+  [field: string]: unknown;
+}
+
+export interface SwiggyFetchFoodCouponsResult {
+  coupons?: SwiggyFoodCoupon[];
+  [field: string]: unknown;
+}
+
+export interface SwiggyApplyFoodCouponParams {
+  couponCode: string;
+  addressId: string;
+  cartId?: string;
+}
+
+export interface SwiggyPlaceFoodOrderParams {
+  addressId: string;
+  /** Auto-defaults server-side if omitted; only pass one of availablePaymentMethods. */
+  paymentMethod?: string;
+}
+
+export interface SwiggyPlaceFoodOrderResult {
+  orderId?: string;
+  message?: string;
+  [field: string]: unknown;
+}

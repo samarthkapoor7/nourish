@@ -32,10 +32,15 @@ export interface MealEntry {
   ordered: boolean;
   imageUrl?: string;
   restaurantLogoUrl?: string;
+  /** True when calories/proteinGrams came from LLM estimation, not Swiggy (which has no macro data). */
+  isEstimated?: boolean;
 }
 
 export interface MealRecommendation {
   id: string;
+  /** Real Swiggy restaurant/item ids - required to build a real cart via /api/swiggy/cart. */
+  restaurantId: string;
+  itemId: string;
   name: string;
   restaurantName: string;
   restaurantLogoUrl?: string;
@@ -45,10 +50,14 @@ export interface MealRecommendation {
   distanceKm: number;
   calories: number;
   proteinGrams: number;
+  carbsGrams?: number;
+  fatGrams?: number;
   price: number;
   isVeg: boolean;
   healthScore: number;
   tags?: string[];
+  /** True when calories/proteinGrams came from LLM estimation, not Swiggy (which has no macro data). */
+  isEstimated?: boolean;
 }
 
 export interface SmartInsight {
@@ -99,4 +108,10 @@ export interface MenuItem {
   restaurantId: string;
   restaurantName: string;
   isVeg?: boolean;
+  /** LLM-estimated - Swiggy has no macro data. Present only when estimation succeeded. */
+  calories?: number;
+  proteinGrams?: number;
+  carbsGrams?: number;
+  fatGrams?: number;
+  isEstimated?: boolean;
 }

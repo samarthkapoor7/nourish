@@ -112,6 +112,54 @@ export function mapSwiggyRestaurant(restaurant: SwiggyRestaurant): Restaurant {
   };
 }
 
+function nestedItemRestaurantRecord(record: Record<string, unknown>): Record<string, unknown> | null {
+  const nested = record.restaurant ?? record.outlet ?? record.vendor;
+  return nested && typeof nested === 'object' ? (nested as Record<string, unknown>) : null;
+}
+
+/**
+ * search_menu can return dishes from multiple restaurants in one response
+ * (Swiggy's own agent-guidance docs describe cross-restaurant search
+ * results and warn a Food cart binds to a single restaurant - so each item
+ * must carry its own restaurant identity for that to be usable at all).
+ * The exact field isn't pinned to a schema in the docs, so this checks the
+ * plausible shapes defensively rather than assuming one name.
+ */
+export function extractItemRestaurantId(record: Record<string, unknown>): string | undefined {
+  const nested = nestedItemRestaurantRecord(record);
+  for (const value of [
+    record.restaurantId,
+    record.restaurant_id,
+    record.outletId,
+    record.outlet_id,
+    nested?.id,
+    nested?.restaurantId,
+  ]) {
+    if (typeof value === 'string' && value.trim().length > 0) return value.trim();
+  }
+  return undefined;
+}
+
+export function extractItemRestaurantName(record: Record<string, unknown>): string | undefined {
+  const nested = nestedItemRestaurantRecord(record);
+  for (const value of [
+    record.restaurantName,
+    record.restaurant_name,
+    record.outletName,
+    nested?.name,
+  ]) {
+    if (typeof value === 'string' && value.trim().length > 0) return value.trim();
+  }
+  return undefined;
+}
+
+/**
+ * `restaurant` is a best-known fallback (e.g. from a scoped search), never
+ * an invented placeholder - callers that don't know the real restaurant
+ * must pass `{ id: '', name: '' }` rather than a plausible-looking fake
+ * like 'mixed'/'Nearby', so an unresolved item stays honestly unresolved
+ * instead of looking like real data (see app/api/swiggy/route.ts).
+ */
 export function mapSwiggyMenuItem(
   item: SwiggyMenuItem,
   restaurant: { id: string; name: string },
@@ -130,8 +178,8 @@ export function mapSwiggyMenuItem(
           : undefined,
     price,
     imageUrl: extractSwiggyImageUrl(record),
-    restaurantId: restaurant.id,
-    restaurantName: restaurant.name,
+    restaurantId: extractItemRestaurantId(record) ?? restaurant.id,
+    restaurantName: extractItemRestaurantName(record) ?? restaurant.name,
     isVeg:
       record.isVeg === true ||
       record.veg === true ||

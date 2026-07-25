@@ -19,6 +19,33 @@ interface SwiggyMenuResponse {
   restaurantId?: string;
 }
 
+export interface SwiggyFoodCartResponse {
+  cart: {
+    items?: { id?: string; name?: string; quantity?: number; price?: number }[];
+    total?: number;
+    subtotal?: number;
+    deliveryFee?: number;
+    restaurantId?: string;
+    restaurantName?: string;
+    availablePaymentMethods?: string[];
+    offers?: { coupon_applied?: { coupon_discount?: number } };
+  };
+  addressId: string;
+  restaurantId: string;
+}
+
+export interface SwiggyOrderRequestInput {
+  restaurantId: string;
+  restaurantName: string;
+  itemId: string;
+  price: number;
+}
+
+export interface SwiggyPlaceOrderResponse {
+  cart: SwiggyFoodCartResponse['cart'];
+  order: { orderId?: string; message?: string };
+}
+
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, init);
   const data = await response.json();
@@ -100,6 +127,38 @@ export function useSwiggyLogout() {
       queryClient.invalidateQueries({ queryKey: ['swiggy'] });
     },
   });
+}
+
+/** Builds a real Swiggy cart for one meal. Fires only on explicit user action. */
+export function useBuildSwiggyFoodCart() {
+  return useMutation({
+    mutationFn: (input: SwiggyOrderRequestInput) =>
+      fetchJson<SwiggyFoodCartResponse>('/api/swiggy/cart', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input),
+      }),
+  });
+}
+
+/** Places a real Swiggy order for the current cart. Fires only after an explicit confirm click. */
+export function usePlaceSwiggyOrder() {
+  return useMutation({
+    mutationFn: (restaurantId: string) =>
+      fetchJson<SwiggyPlaceOrderResponse>('/api/swiggy/order', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ restaurantId, confirm: true }),
+      }),
+  });
+}
+
+export function isSwiggyCartCapError(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    'code' in error &&
+    (error as Error & { code?: string }).code === 'cart_cap_exceeded'
+  );
 }
 
 export function isSwiggyReauthError(error: unknown): boolean {

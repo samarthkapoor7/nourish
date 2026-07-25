@@ -1,11 +1,18 @@
 import 'server-only';
 import { getSwiggyAddressIdFromCookies, setSwiggyAddressCookie } from '@/lib/swiggy/address';
 import { callSwiggyTool, callSwiggyToolDetailed } from '@/lib/swiggy/client';
-import { SwiggyReauthRequiredError } from '@/lib/swiggy/errors';
+import { SWIGGY_FOOD_CART_CAP_INR } from '@/lib/swiggy/config';
+import {
+  SwiggyCartCapExceededError,
+  SwiggyReauthRequiredError,
+  SwiggyToolError,
+} from '@/lib/swiggy/errors';
 import {
   formatSwiggyAddressLabel,
   isRestaurantAvailable,
   normalizeAddresses,
+  normalizeFoodCartPayload,
+  normalizeFoodCouponsPayload,
   normalizeMenuSearchPayload,
   normalizeRestaurantMenuPayload,
   normalizeRestaurantsPayload,
@@ -13,12 +20,19 @@ import {
 import { deleteSwiggySession, getCurrentSwiggySession } from '@/lib/swiggy/session';
 import type {
   SwiggyAddress,
+  SwiggyApplyFoodCouponParams,
+  SwiggyFetchFoodCouponsParams,
+  SwiggyFetchFoodCouponsResult,
+  SwiggyFoodCartResult,
+  SwiggyGetFoodCartParams,
   SwiggyGetRestaurantMenuParams,
+  SwiggyPlaceFoodOrderResult,
   SwiggyRestaurantMenuResult,
   SwiggySearchMenuParams,
   SwiggySearchMenuResult,
   SwiggySearchRestaurantsParams,
   SwiggySearchRestaurantsResult,
+  SwiggyUpdateFoodCartParams,
 } from '@/lib/swiggy/types';
 
 function uniqueQueries(values: string[]): string[] {
@@ -208,4 +222,201 @@ export async function resolveSwiggyAddressId(): Promise<string> {
   const addressId = addresses[0].addressId;
   await setSwiggyAddressCookie(addressId);
   return addressId;
+}
+
+// ---------------------------------------------------------------------------
+// Food cart + order. Cart-building only ever happens on demand (a user
+// clicking "order this meal") - never during plan generation. Placing an
+// order only ever happens from confirmAndPlaceSwiggyOrder, gated behind an
+// explicit user confirmation shown a real cart total/address/payment method.
+// ---------------------------------------------------------------------------
+
+/**
+ * update_food_cart (Food): adds items to the caller's server-side cart for
+ * one restaurant. Per Swiggy's docs this returns no visible cart state -
+ * always follow with getSwiggyFoodCart to show the user what's in it.
+ */
+async function updateSwiggyFoodCart(params: SwiggyUpdateFoodCartParams): Promise<void> {
+  await withSwiggySession(async (accessToken) => {
+    await callSwiggyTool<unknown>(
+      'food',
+      'update_food_cart',
+      {
+        restaurantId: params.restaurantId,
+        cartItems: params.cartItems,
+        addressId: params.addressId,
+        restaurantName: params.restaurantName,
+      },
+      accessToken,
+    );
+  });
+}
+
+/**
+ * get_food_cart (Food): the only way to see current cart contents/total -
+ * it's server-side state, never carried in our own response objects.
+ */
+async function getSwiggyFoodCart(params: SwiggyGetFoodCartParams): Promise<SwiggyFoodCartResult> {
+  return withSwiggySession(async (accessToken) => {
+    const data = await callSwiggyTool<unknown>(
+      'food',
+      'get_food_cart',
+      { addressId: params.addressId, restaurantName: params.restaurantName },
+      accessToken,
+    );
+    return normalizeFoodCartPayload(data);
+  });
+}
+
+/**
+ * fetch_food_coupons (Food): coupons available for the cart's restaurant.
+ * Only COD-eligible coupons are usable - v1 doesn't support online payment.
+ */
+async function fetchSwiggyFoodCoupons(
+  params: SwiggyFetchFoodCouponsParams,
+): Promise<SwiggyFetchFoodCouponsResult> {
+  return withSwiggySession(async (accessToken) => {
+    const data = await callSwiggyTool<unknown>(
+      'food',
+      'fetch_food_coupons',
+      {
+        restaurantId: params.restaurantId,
+        addressId: params.addressId,
+        couponCode: params.couponCode,
+      },
+      accessToken,
+    );
+    return normalizeFoodCouponsPayload(data);
+  });
+}
+
+/**
+ * apply_food_coupon (Food): applies a coupon and returns the updated cart.
+ * Only call with a coupon already confirmed COD-eligible.
+ */
+async function applySwiggyFoodCoupon(
+  params: SwiggyApplyFoodCouponParams,
+): Promise<SwiggyFoodCartResult> {
+  return withSwiggySession(async (accessToken) => {
+    const data = await callSwiggyTool<unknown>(
+      'food',
+      'apply_food_coupon',
+      { couponCode: params.couponCode, addressId: params.addressId, cartId: params.cartId },
+      accessToken,
+    );
+    return normalizeFoodCartPayload(data);
+  });
+}
+
+/**
+ * place_food_order (Food): places a REAL, non-idempotent COD order. Not
+ * exported - the only sanctioned entry point is confirmAndPlaceSwiggyOrder,
+ * which requires the caller to have just shown the user the cart and
+ * received explicit confirmation.
+ */
+async function placeSwiggyFoodOrder(
+  addressId: string,
+  paymentMethod?: string,
+): Promise<SwiggyPlaceFoodOrderResult> {
+  return withSwiggySession(async (accessToken) => {
+    const data = await callSwiggyTool<unknown>(
+      'food',
+      'place_food_order',
+      { addressId, paymentMethod },
+      accessToken,
+    );
+    return (data ?? {}) as SwiggyPlaceFoodOrderResult;
+  });
+}
+
+export interface OrderableMeal {
+  restaurantId: string;
+  restaurantName: string;
+  itemId: string;
+  /** Known price from the menu/plan - checked against the cap before any cart call. */
+  price: number;
+}
+
+/**
+ * Builds a real Swiggy cart for a single planned meal, strictly on demand
+ * (a user clicking "order this meal" - never during plan generation, see
+ * runNourishPlanningCycle). Checks the ₹1000 Builders Club cap against the
+ * meal's known price *before* touching the cart, so a doomed order fails
+ * clearly here instead of only surfacing at place_food_order.
+ *
+ * Bounded MCP calls: update_food_cart, get_food_cart, and - only if a
+ * COD-eligible coupon exists - one fetch_food_coupons + one
+ * apply_food_coupon. Never retried, never polled.
+ */
+export async function buildSwiggyCartForMeal(
+  meal: OrderableMeal,
+): Promise<{ cart: SwiggyFoodCartResult; addressId: string }> {
+  if (!meal.restaurantId || !meal.itemId) {
+    throw new SwiggyToolError(
+      "Couldn't verify which restaurant this dish is from, so it can't be ordered from here - try again from a restaurant's own menu.",
+    );
+  }
+
+  if (meal.price >= SWIGGY_FOOD_CART_CAP_INR) {
+    throw new SwiggyCartCapExceededError(meal.price, SWIGGY_FOOD_CART_CAP_INR);
+  }
+
+  const addressId = await resolveSwiggyAddressId();
+
+  await updateSwiggyFoodCart({
+    restaurantId: meal.restaurantId,
+    restaurantName: meal.restaurantName,
+    addressId,
+    cartItems: [{ itemId: meal.itemId, quantity: 1 }],
+  });
+
+  let cart = await getSwiggyFoodCart({ addressId, restaurantName: meal.restaurantName });
+
+  try {
+    const coupons = await fetchSwiggyFoodCoupons({ restaurantId: meal.restaurantId, addressId });
+    const codCoupon = (coupons.coupons ?? []).find(
+      (coupon) => coupon.code && coupon.requiresOnlinePayment !== true,
+    );
+    if (codCoupon?.code) {
+      cart = await applySwiggyFoodCoupon({ couponCode: codCoupon.code, addressId });
+    }
+  } catch {
+    // Coupons are a nice-to-have; a failure here shouldn't block a valid cart.
+  }
+
+  return { cart, addressId };
+}
+
+/**
+ * Places the order for whatever is currently in the user's Food cart. Only
+ * call this from a route that has just shown the user the real cart total,
+ * delivery address, and payment method and received an explicit confirm -
+ * place_food_order is not idempotent and not reversible here.
+ */
+export async function confirmAndPlaceSwiggyOrder(
+  expectedRestaurantId: string,
+): Promise<{ cart: SwiggyFoodCartResult; order: SwiggyPlaceFoodOrderResult }> {
+  const addressId = await resolveSwiggyAddressId();
+
+  // Re-fetch immediately before placing - cart state is server-side truth
+  // and may have drifted (price/stock/coupon) since it was last shown.
+  const cart = await getSwiggyFoodCart({ addressId });
+
+  const cartRestaurantId =
+    typeof cart.restaurantId === 'string' ? cart.restaurantId : undefined;
+  if (cartRestaurantId && cartRestaurantId !== expectedRestaurantId) {
+    throw new SwiggyToolError(
+      "Your Swiggy cart no longer matches this meal - it may have changed in the Swiggy app or expired. Add the item again to retry.",
+    );
+  }
+
+  const total = typeof cart.total === 'number' ? cart.total : undefined;
+  if (typeof total === 'number' && total >= SWIGGY_FOOD_CART_CAP_INR) {
+    throw new SwiggyCartCapExceededError(total, SWIGGY_FOOD_CART_CAP_INR);
+  }
+
+  const paymentMethod = cart.availablePaymentMethods?.[0];
+  const order = await placeSwiggyFoodOrder(addressId, paymentMethod);
+
+  return { cart, order };
 }

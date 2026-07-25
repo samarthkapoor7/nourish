@@ -30,18 +30,23 @@ const SLOT_TYPES: MealEntry['type'][] = ['breakfast', 'lunch', 'snack', 'dinner'
 const SLOT_TIMES = ['08:00', '13:00', '16:30', '20:00'];
 
 function mapMenuToTodayPlan(items: MenuItem[]): MealEntry[] {
-  return items.slice(0, 4).map((item, index) => ({
-    id: `today-${item.restaurantId}-${item.id}-${index}`,
-    type: SLOT_TYPES[index] ?? 'dinner',
-    title: item.name,
-    restaurantName: item.restaurantName,
-    calories: 280 + index * 90,
-    proteinGrams: 22 + index * 6,
-    price: item.price,
-    scheduledAt: SLOT_TIMES[index] ?? '20:00',
-    ordered: index < 2,
-    imageUrl: item.imageUrl,
-  }));
+  return items.slice(0, 4).map((item, index) => {
+    const hasEstimate = item.isEstimated === true && typeof item.calories === 'number' && typeof item.proteinGrams === 'number';
+
+    return {
+      id: `today-${item.restaurantId}-${item.id}-${index}`,
+      type: SLOT_TYPES[index] ?? 'dinner',
+      title: item.name,
+      restaurantName: item.restaurantName,
+      calories: hasEstimate ? item.calories! : 0,
+      proteinGrams: hasEstimate ? item.proteinGrams! : 0,
+      isEstimated: hasEstimate,
+      price: item.price,
+      scheduledAt: SLOT_TIMES[index] ?? '20:00',
+      ordered: index < 2,
+      imageUrl: item.imageUrl,
+    };
+  });
 }
 
 function getStatus(meals: MealEntry[], index: number): MealStatus {
@@ -146,13 +151,15 @@ export function TodayPlan({
                   <div className="min-w-0">
                     <p className="truncate font-medium">{meal.title}</p>
                     <p className="text-muted-foreground mt-0.5 truncate text-sm">
-                      {meal.restaurantName} · {meal.scheduledAt}
+                      {meal.restaurantName || 'Restaurant unknown'} · {meal.scheduledAt}
                     </p>
                   </div>
                   <StatusBadge status={status} type={meal.type} />
                 </div>
                 <p className="text-muted-foreground mt-2 text-xs">
-                  {formatGrams(meal.proteinGrams)} protein · {formatCalories(meal.calories)} ·{' '}
+                  {meal.isEstimated
+                    ? `${formatGrams(meal.proteinGrams)} protein (est.) · ${formatCalories(meal.calories)} (est.) · `
+                    : 'Nutrition estimate unavailable · '}
                   {formatCurrency(meal.price)}
                 </p>
               </div>
