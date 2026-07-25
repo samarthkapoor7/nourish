@@ -248,6 +248,9 @@ export const nutritionPlannerAgent: AgentModule<
         ? Number((filled.reduce((sum, meal) => sum + meal.confidence, 0) / filled.length).toFixed(2))
         : 0;
 
+    const restaurantCount = new Set(filled.map((meal) => meal.restaurantId).filter(Boolean)).size;
+    const multiRestaurant = restaurantCount > 1;
+
     const summary = budgetFeasible
       ? "Today's plan jointly optimizes protein, calories, and budget across all four meals - no meal was picked without checking what it leaves for the rest of the day."
       : `Couldn't fit a full day within your ₹${goals.budgetInr} budget - short by roughly ₹${budgetShortfallInr ?? '?'}. Filled ${filled.length}/4 slots; ${unfilledSlots.join(', ')} left unfilled rather than picking an over-budget meal.`;
@@ -270,6 +273,8 @@ export const nutritionPlannerAgent: AgentModule<
       totals,
       budgetFeasible,
       budgetShortfallInr,
+      restaurantCount,
+      multiRestaurant,
       confidence,
       summary,
       explainability,

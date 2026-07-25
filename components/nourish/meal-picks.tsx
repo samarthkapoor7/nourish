@@ -21,10 +21,11 @@ import {
   useBuildSwiggyFoodCart,
   usePlaceSwiggyOrder,
   useSwiggyMenu,
+  useSwiggyRestaurants,
   useSwiggyStatus,
   type SwiggyFoodCartResponse,
 } from '@/hooks/use-swiggy';
-import { mapMenuItemToRecommendation } from '@/components/nourish/meal-mapping';
+import { buildDeliveryByRestaurant, mapMenuItemToRecommendation } from '@/components/nourish/meal-mapping';
 import type { SearchFilter } from '@/components/nourish/home-header';
 import type { MealRecommendation } from '@/types';
 import { formatCalories, formatCurrency, formatGrams } from '@/utils/format';
@@ -329,6 +330,7 @@ export function MealPicks({
 
   const menuQueryValue = searchQuery.trim() || FILTER_TO_MENU_QUERY[activeFilter];
   const menuQuery = useSwiggyMenu(connected, menuQueryValue);
+  const restaurantsQuery = useSwiggyRestaurants(connected, menuQueryValue);
 
   if (statusQuery.isLoading || menuQuery.isLoading) return <CardSkeleton />;
 
@@ -359,8 +361,9 @@ export function MealPicks({
     );
   }
 
+  const deliveryByRestaurant = buildDeliveryByRestaurant(restaurantsQuery.data?.restaurants ?? []);
   const liveMeals = (menuQuery.data?.items ?? []).map((item, index) =>
-    mapMenuItemToRecommendation(index, item),
+    mapMenuItemToRecommendation(index, item, deliveryByRestaurant.get(item.restaurantId)),
   );
   const meals = applyFilter(
     liveMeals,

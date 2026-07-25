@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { MenuItem, Restaurant } from '@/types';
+import type { EngineRunResult } from '@/lib/engine/orchestrator';
 
 interface SwiggyAddressesResponse {
   addresses: { addressId: string; label: string }[];
@@ -83,6 +84,19 @@ export function useSwiggyRestaurants(enabled: boolean, query?: string) {
   return useQuery({
     queryKey: ['swiggy', 'restaurants', query ?? 'default'],
     queryFn: () => fetchJson<SwiggyRestaurantsResponse>(`/api/swiggy?${params}`),
+    enabled,
+  });
+}
+
+/** Runs the real planning engine (lib/engine/orchestrator.ts) for today's optimized plan. Read-only - never builds a cart or places an order. */
+export function useTodayPlan(enabled: boolean, query?: string, vegOnly?: boolean) {
+  const params = new URLSearchParams();
+  if (query) params.set('query', query);
+  if (vegOnly) params.set('vegOnly', 'true');
+
+  return useQuery({
+    queryKey: ['agent', 'today', query ?? 'default', vegOnly ?? false],
+    queryFn: () => fetchJson<EngineRunResult>(`/api/agent/today?${params}`),
     enabled,
   });
 }

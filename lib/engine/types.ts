@@ -87,6 +87,10 @@ export const DailyPlanSchema = z.object({
   budgetFeasible: z.boolean(),
   /** Estimated shortfall (cheapest full-day combo found minus the budget), only set when budgetFeasible is false. */
   budgetShortfallInr: z.number().optional(),
+  /** Count of distinct real restaurantIds across filled slots - see nutritionPlannerAgent. */
+  restaurantCount: z.number().int().min(0),
+  /** True when filled slots span more than one restaurant - each such slot needs its own separate cart/order (see buildSwiggyCartForMeal, which is single-restaurant per call). */
+  multiRestaurant: z.boolean(),
   confidence: z.number().min(0).max(1),
   summary: z.string(),
   explainability: z.array(z.string()),

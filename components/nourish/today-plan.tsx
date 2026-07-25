@@ -3,10 +3,10 @@
 import Image from 'next/image';
 import { Check, Clock } from 'lucide-react';
 import { CardSkeleton } from '@/components/shared/card-skeleton';
-import { useSwiggyMenu, useSwiggyStatus } from '@/hooks/use-swiggy';
-import { mapMenuItemToRecommendation } from '@/components/nourish/meal-mapping';
+import { useSwiggyMenu, useSwiggyRestaurants, useSwiggyStatus } from '@/hooks/use-swiggy';
+import { buildDeliveryByRestaurant, mapMenuItemToRecommendation } from '@/components/nourish/meal-mapping';
 import type { SearchFilter } from '@/components/nourish/home-header';
-import type { MealEntry, MealRecommendation, MenuItem } from '@/types';
+import type { MealEntry, MealRecommendation, MenuItem, Restaurant } from '@/types';
 import { cn } from '@/lib/utils';
 import { formatCalories, formatCurrency, formatGrams } from '@/utils/format';
 
@@ -47,8 +47,11 @@ function toMealEntry(meal: MealRecommendation, index: number): MealEntry {
   };
 }
 
-function mapMenuToTodayPlan(items: MenuItem[]): MealEntry[] {
-  const candidates = items.map((item, index) => mapMenuItemToRecommendation(index, item));
+function mapMenuToTodayPlan(items: MenuItem[], restaurants: Restaurant[]): MealEntry[] {
+  const deliveryByRestaurant = buildDeliveryByRestaurant(restaurants);
+  const candidates = items.map((item, index) =>
+    mapMenuItemToRecommendation(index, item, deliveryByRestaurant.get(item.restaurantId)),
+  );
 
   // Simple slot fit, mirroring the engine's plausibleSlots: real thali items
   // and "meal"-shaped names go to lunch/dinner first since a thali standing
@@ -132,13 +135,16 @@ export function TodayPlan({
   const connected = statusQuery.data?.connected ?? false;
   const menuQueryValue = searchQuery.trim() || FILTER_TO_MENU_QUERY[activeFilter];
   const menuQuery = useSwiggyMenu(connected, menuQueryValue);
+  const restaurantsQuery = useSwiggyRestaurants(connected, menuQueryValue);
 
   if (statusQuery.isLoading || (connected && menuQuery.isLoading)) {
     return <CardSkeleton />;
   }
 
   const liveMeals =
-    connected && !menuQuery.isError ? mapMenuToTodayPlan(menuQuery.data?.items ?? []) : [];
+    connected && !menuQuery.isError
+      ? mapMenuToTodayPlan(menuQuery.data?.items ?? [], restaurantsQuery.data?.restaurants ?? [])
+      : [];
   const baseMeals = liveMeals.length > 0 ? liveMeals : fallbackMeals;
   const meals = baseMeals
     .filter((meal) => meal.price <= maxBudget)
