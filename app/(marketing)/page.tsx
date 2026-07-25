@@ -137,7 +137,7 @@ function ParallaxPhone() {
 
 export default function LandingPage() {
   return (
-    <div className="overflow-hidden">
+    <div className="overflow-x-hidden">
       <section className="relative px-6 pt-16 pb-20 sm:pt-24 sm:pb-28">
         <div
           className="from-brand/15 pointer-events-none absolute inset-x-0 top-0 -z-10 h-[720px] bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] via-transparent to-transparent"
