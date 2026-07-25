@@ -49,12 +49,20 @@ export type MemorySignal = z.infer<typeof MemorySignalSchema>;
 
 export const RankedMealSchema = z.object({
   id: z.string(),
+  restaurantId: z.string(),
+  itemId: z.string(),
   name: z.string(),
   restaurantName: z.string(),
   isVeg: z.boolean(),
   price: z.number(),
   calories: z.number(),
   proteinGrams: z.number(),
+  carbsGrams: z.number().optional(),
+  fatGrams: z.number().optional(),
+  /** True when calories/proteinGrams/carbsGrams/fatGrams came from LLM estimation - Swiggy has no macro data. */
+  isEstimated: z.boolean().optional(),
+  /** True when this is a real, single menu item that's itself a thali/combo - see lib/engine/bundling.ts. */
+  isThali: z.boolean().optional(),
   etaMinutes: z.number(),
   score: z.number(),
   confidence: z.number().min(0).max(1),
@@ -71,8 +79,14 @@ export const DailyPlanSchema = z.object({
   totals: z.object({
     calories: z.number(),
     proteinGrams: z.number(),
+    carbsGrams: z.number(),
+    fatGrams: z.number(),
     spendInr: z.number(),
   }),
+  /** False when no meal combination could be found within goals.budgetInr - see selectDailyMealCombination. */
+  budgetFeasible: z.boolean(),
+  /** Estimated shortfall (cheapest full-day combo found minus the budget), only set when budgetFeasible is false. */
+  budgetShortfallInr: z.number().optional(),
   confidence: z.number().min(0).max(1),
   summary: z.string(),
   explainability: z.array(z.string()),

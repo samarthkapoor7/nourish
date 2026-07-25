@@ -8,7 +8,7 @@ import type {
   MemorySignal,
   RankedMeal,
 } from '@/lib/engine/types';
-import { scoreMeal } from '@/lib/engine/scoring';
+import { scoreMeal, selectDailyMealCombination } from '@/lib/engine/scoring';
 import { getDefaultUserSettings } from '@/lib/user-settings';
 import { getSwiggyAddressOptions, searchSwiggyMenu } from '@/services/restaurant.service';
 import {
@@ -17,6 +17,7 @@ import {
   type DishNutritionEstimate,
 } from '@/services/nutrition.service';
 import { extractItemRestaurantId, extractItemRestaurantName } from '@/lib/swiggy/mappers';
+import { isThaliMeal } from '@/lib/engine/bundling';
 
 interface DiscoveredMenuItem {
   id?: string;
@@ -35,12 +36,13 @@ function toMealRecommendation(
   estimate: DishNutritionEstimate | undefined,
 ): MealRecommendation {
   const hasEstimate = estimate !== undefined;
+  const name = item.name ?? `Meal ${index + 1}`;
 
   return {
     id: `live-${item.restaurantId ?? 'nearby'}-${item.id ?? index}-${index}`,
     restaurantId: item.restaurantId ?? '',
     itemId: item.id ?? '',
-    name: item.name ?? `Meal ${index + 1}`,
+    name,
     restaurantName: item.restaurantName ?? 'Nearby restaurant',
     imageUrl:
       item.imageUrl ??
@@ -56,6 +58,7 @@ function toMealRecommendation(
     isVeg: Boolean(item.isVeg),
     healthScore: 80 + (index % 6) * 3,
     isEstimated: hasEstimate,
+    isThali: isThaliMeal({ name }, item.description),
     tags: [],
   };
 }
@@ -186,41 +189,49 @@ export const mealRankingAgent: AgentModule<
   },
 };
 
-function pickBestByBudget(ranked: RankedMeal[], maxBudget: number) {
-  const within = ranked.filter((meal) => meal.price <= maxBudget);
-  if (within.length > 0) return within[0];
-  return ranked[0];
-}
-
 export const nutritionPlannerAgent: AgentModule<
   { ranked: RankedMeal[]; goals: GoalContext },
   DailyPlan
 > = {
   name: 'nutrition-planner-agent',
   async run({ ranked, goals }) {
-    const breakfastBudget = goals.budgetInr * 0.18;
-    const lunchBudget = goals.budgetInr * 0.4;
-    const snackBudget = goals.budgetInr * 0.12;
-    const dinnerBudget = goals.budgetInr * 0.3;
+    const combination = selectDailyMealCombination(ranked, goals);
+    const { breakfast, lunch, snack, dinner, budgetFeasible, budgetShortfallInr, unfilledSlots } =
+      combination;
 
-    const breakfast = pickBestByBudget(ranked, breakfastBudget);
-    const lunch = pickBestByBudget(ranked.slice(1), lunchBudget);
-    const snack = pickBestByBudget(ranked.slice(2), snackBudget);
-    const dinner = pickBestByBudget(ranked.slice(3), dinnerBudget);
-
-    const totals = {
-      calories: breakfast.calories + lunch.calories + snack.calories + dinner.calories,
-      proteinGrams:
-        breakfast.proteinGrams + lunch.proteinGrams + snack.proteinGrams + dinner.proteinGrams,
-      spendInr: breakfast.price + lunch.price + snack.price + dinner.price,
-    };
-
-    const confidence = Number(
-      (
-        (breakfast.confidence + lunch.confidence + snack.confidence + dinner.confidence) /
-        4
-      ).toFixed(2),
+    const filled = [breakfast, lunch, snack, dinner].filter(
+      (meal): meal is RankedMeal => meal !== undefined,
     );
+
+    const totals = filled.reduce(
+      (acc, meal) => ({
+        calories: acc.calories + meal.calories,
+        proteinGrams: acc.proteinGrams + meal.proteinGrams,
+        carbsGrams: acc.carbsGrams + (meal.carbsGrams ?? 0),
+        fatGrams: acc.fatGrams + (meal.fatGrams ?? 0),
+        spendInr: acc.spendInr + meal.price,
+      }),
+      { calories: 0, proteinGrams: 0, carbsGrams: 0, fatGrams: 0, spendInr: 0 },
+    );
+
+    const confidence =
+      filled.length > 0
+        ? Number((filled.reduce((sum, meal) => sum + meal.confidence, 0) / filled.length).toFixed(2))
+        : 0;
+
+    const summary = budgetFeasible
+      ? "Today's plan jointly optimizes protein, calories, and budget across all four meals - no meal was picked without checking what it leaves for the rest of the day."
+      : `Couldn't fit a full day within your ₹${goals.budgetInr} budget - short by roughly ₹${budgetShortfallInr ?? '?'}. Filled ${filled.length}/4 slots; ${unfilledSlots.join(', ')} left unfilled rather than picking an over-budget meal.`;
+
+    const explainability = budgetFeasible
+      ? [
+          `Selected within a shared ₹${goals.budgetInr} daily budget (spent ₹${totals.spendInr}), not a fixed per-meal share`,
+          'Each slot filled with the highest-scoring affordable candidate, then locally swapped where it narrowed the day\'s macro gap without exceeding budget',
+        ]
+      : [
+          `Budget infeasible: ${unfilledSlots.join(', ')} had no candidate that fit the remaining budget`,
+          `Approximate shortfall: ₹${budgetShortfallInr ?? '?'}`,
+        ];
 
     return {
       breakfast,
@@ -228,14 +239,11 @@ export const nutritionPlannerAgent: AgentModule<
       snack,
       dinner,
       totals,
+      budgetFeasible,
+      budgetShortfallInr,
       confidence,
-      summary:
-        "Today's plan optimized for protein density while staying close to your calorie and budget targets.",
-      explainability: [
-        'Lunch chosen for highest protein density in budget',
-        'Snack adjusted to maintain macro balance',
-        'Dinner selected with shortest reliable ETA among top-scoring meals',
-      ],
+      summary,
+      explainability,
     };
   },
 };

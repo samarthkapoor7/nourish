@@ -34,6 +34,8 @@ export interface MealEntry {
   restaurantLogoUrl?: string;
   /** True when calories/proteinGrams came from LLM estimation, not Swiggy (which has no macro data). */
   isEstimated?: boolean;
+  /** True when this is a real, single menu item that's itself a thali/combo - see lib/engine/bundling.ts. */
+  isThali?: boolean;
 }
 
 export interface MealRecommendation {
@@ -58,6 +60,12 @@ export interface MealRecommendation {
   tags?: string[];
   /** True when calories/proteinGrams came from LLM estimation, not Swiggy (which has no macro data). */
   isEstimated?: boolean;
+  /**
+   * True when this is a real, single Swiggy menu item that is itself a
+   * thali/combo (e.g. "Veg Thali") - detected from its own name/description,
+   * never constructed by combining separate dishes. See lib/engine/bundling.ts.
+   */
+  isThali?: boolean;
 }
 
 export interface SmartInsight {

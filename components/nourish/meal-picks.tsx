@@ -24,8 +24,9 @@ import {
   useSwiggyStatus,
   type SwiggyFoodCartResponse,
 } from '@/hooks/use-swiggy';
+import { mapMenuItemToRecommendation } from '@/components/nourish/meal-mapping';
 import type { SearchFilter } from '@/components/nourish/home-header';
-import type { MealRecommendation, MenuItem } from '@/types';
+import type { MealRecommendation } from '@/types';
 import { formatCalories, formatCurrency, formatGrams } from '@/utils/format';
 
 interface MealPicksProps {
@@ -46,43 +47,11 @@ const FILTER_TO_MENU_QUERY: Record<SearchFilter, string> = {
   'quick-delivery': 'quick bite',
 };
 
-function mapMenuToRecommendation(index: number, item: MenuItem): MealRecommendation {
-  const derivedEta = 15 + (index % 5) * 3;
-  const hasEstimate =
-    item.isEstimated === true && typeof item.calories === 'number' && typeof item.proteinGrams === 'number';
-  const calories = hasEstimate ? item.calories! : 0;
-  const proteinGrams = hasEstimate ? item.proteinGrams! : 0;
 
-  return {
-    id: `swiggy-${item.restaurantId}-${item.id}-${index}`,
-    restaurantId: item.restaurantId,
-    itemId: item.id,
-    name: item.name,
-    restaurantName: item.restaurantName,
-    imageUrl:
-      item.imageUrl ??
-      'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=600&h=400&fit=crop',
-    rating: Number((4.2 + (index % 6) * 0.1).toFixed(1)),
-    etaMinutes: derivedEta,
-    distanceKm: Number((0.9 + index * 0.18).toFixed(1)),
-    calories,
-    proteinGrams,
-    carbsGrams: item.carbsGrams,
-    fatGrams: item.fatGrams,
-    price: item.price,
-    isVeg: Boolean(item.isVeg),
-    healthScore: Math.max(74, Math.min(96, 86 + (index % 4) * 3 - (item.price > 350 ? 4 : 0))),
-    isEstimated: hasEstimate,
-    tags: [
-      hasEstimate && proteinGrams >= 36 ? 'high-protein' : '',
-      item.price <= 300 ? 'under-budget' : '',
-      item.isVeg ? 'vegetarian' : '',
-      derivedEta <= 20 ? 'quick-delivery' : '',
-    ].filter(Boolean),
-  };
-}
+function inferMealTypeTags(meal: MealRecommendation): Array<'breakfast' | 'lunch' | 'snack' | 'dinner'> {
+  // Real thali/combo items are definitionally full-meal - no need to infer from keywords.
+  if (meal.isThali) return ['lunch', 'dinner'];
 
-function inferMealTypeTags(meal: MealRecommendation) {
   const text = `${meal.name} ${meal.restaurantName}`.toLowerCase();
   const tags: Array<'breakfast' | 'lunch' | 'snack' | 'dinner'> = [];
   if (/(yogurt|oats|omelette|pancake|parfait|toast)/.test(text)) tags.push('breakfast');
@@ -240,6 +209,14 @@ function DishCard({ meal }: { meal: MealRecommendation }) {
           >
             {meal.isVeg ? 'VEG' : 'NON-VEG'}
           </Badge>
+          {meal.isThali && (
+            <Badge
+              variant="secondary"
+              className="h-5 rounded bg-[#FC8019]/90 px-1.5 text-[10px] text-white backdrop-blur-sm"
+            >
+              THALI
+            </Badge>
+          )}
         </div>
       </div>
 
@@ -383,7 +360,7 @@ export function MealPicks({
   }
 
   const liveMeals = (menuQuery.data?.items ?? []).map((item, index) =>
-    mapMenuToRecommendation(index, item),
+    mapMenuItemToRecommendation(index, item),
   );
   const meals = applyFilter(
     liveMeals,
