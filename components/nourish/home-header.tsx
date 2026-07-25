@@ -1,7 +1,16 @@
 'use client';
 
-import { Search } from 'lucide-react';
+import {
+  Search,
+  Beef,
+  Wallet,
+  Leaf,
+  Zap,
+  LayoutGrid,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { FilterChips } from '@/components/ui/filter-chips';
+import { FadeUp } from '@/components/motion/fade-up';
 import { useSwiggyStatus } from '@/hooks/use-swiggy';
 import { useUserSettings } from '@/hooks/use-user-settings';
 import { toast } from 'sonner';
@@ -22,6 +31,14 @@ const FILTER_LABELS: Record<SearchFilter, string> = {
   vegetarian: 'Vegetarian',
   'quick-delivery': 'Quick delivery',
 };
+
+const FILTER_OPTIONS = [
+  { id: 'all', label: 'All', icon: LayoutGrid },
+  { id: 'high-protein', label: 'High protein', icon: Beef },
+  { id: 'under-budget', label: 'Under budget', icon: Wallet },
+  { id: 'vegetarian', label: 'Vegetarian', icon: Leaf },
+  { id: 'quick-delivery', label: 'Quick delivery', icon: Zap },
+];
 
 function getGreeting(): string {
   const hour = new Date().getHours();
@@ -58,61 +75,55 @@ export function HomeHeader({
   const orderQuery = searchQuery.trim() || FILTER_LABELS[activeFilter];
 
   return (
-    <header className="space-y-5">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
-            {getGreeting()}, {name}
-          </h1>
-          <p className="text-muted-foreground mt-1 text-sm">
-            You&apos;re on track today. I&apos;ve prepared meals that fit your nutrition goals and budget.
-          </p>
-        </div>
-        <Button
-          size="lg"
-          className="h-10 rounded-lg px-5 font-semibold"
-          onClick={() => {
-            if (!connected) {
-              window.location.href = '/api/auth/swiggy/login';
-              return;
-            }
+    <FadeUp>
+      <header className="space-y-6">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <p className="text-brand text-xs font-semibold tracking-[0.14em] uppercase">Today</p>
+            <h1 className="font-heading mt-1 text-3xl font-semibold tracking-tight sm:text-4xl">
+              {getGreeting()}, {name}
+            </h1>
+            <p className="text-muted-foreground mt-2 max-w-xl text-sm leading-relaxed">
+              You&apos;re on track today. I&apos;ve prepared meals that fit your nutrition goals and
+              budget.
+            </p>
+          </div>
+          <Button
+            size="lg"
+            className="btn-shimmer bg-brand text-brand-foreground hover:bg-brand-dark h-11 rounded-xl px-5 font-semibold shadow-[0_10px_28px_rgba(252,128,25,0.28)]"
+            onClick={() => {
+              if (!connected) {
+                window.location.href = '/api/auth/swiggy/login';
+                return;
+              }
 
-            const query = encodeURIComponent(orderQuery);
-            window.open(`https://www.swiggy.com/search?query=${query}`, '_blank', 'noopener');
-            toast.success('Opening Swiggy order flow');
-          }}
-        >
-          {getOrderLabel()}
-        </Button>
-      </div>
-
-      <div className="relative">
-        <Search className="text-muted-foreground absolute top-1/2 left-3 size-4 -translate-y-1/2" />
-        <input
-          type="search"
-          value={searchQuery}
-          onChange={(event) => onSearchQueryChange(event.target.value)}
-          placeholder="Search dishes, restaurants..."
-          className="bg-card h-11 w-full rounded-lg pr-4 pl-10 text-sm outline-none ring-1 ring-white/8 transition-shadow focus:ring-[#FC8019]/40"
-        />
-      </div>
-
-      <div className="flex flex-wrap gap-2">
-        {SEARCH_FILTERS.map((filter) => (
-          <button
-            key={filter}
-            type="button"
-            onClick={() => onFilterChange(filter)}
-            className={
-              activeFilter === filter
-                ? 'rounded-lg bg-[#FC8019] px-3 py-1.5 text-xs font-semibold text-[#1a1a1a]'
-                : 'bg-card text-muted-foreground rounded-lg px-3 py-1.5 text-xs font-medium ring-1 ring-white/8 transition-colors hover:text-foreground'
-            }
+              const query = encodeURIComponent(orderQuery);
+              window.open(`https://www.swiggy.com/search?query=${query}`, '_blank', 'noopener');
+              toast.success('Opening Swiggy order flow');
+            }}
           >
-            {FILTER_LABELS[filter]}
-          </button>
-        ))}
-      </div>
-    </header>
+            {getOrderLabel()}
+          </Button>
+        </div>
+
+        <div className="relative">
+          <Search className="text-muted-foreground absolute top-1/2 left-3.5 size-4 -translate-y-1/2" />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(event) => onSearchQueryChange(event.target.value)}
+            placeholder="Search dishes, restaurants..."
+            className="border-border/70 bg-card focus:border-brand/40 focus:ring-brand/20 h-12 w-full rounded-2xl border pr-4 pl-11 text-sm outline-none transition focus:ring-4"
+          />
+        </div>
+
+        <FilterChips
+          options={FILTER_OPTIONS}
+          value={activeFilter}
+          onChange={(id) => onFilterChange(id as SearchFilter)}
+          layoutId="dashboard-filter-pill"
+        />
+      </header>
+    </FadeUp>
   );
 }

@@ -1,23 +1,23 @@
-export function WhyTheseMeals() {
-  const reasons = [
-    'High protein',
-    'Within your budget',
-    'Fast delivery',
-    'Balanced through the day',
-    'Matches your vegetarian preference',
-  ];
+'use client';
 
+import { Timeline, type TimelineStepItem } from '@/components/ui/timeline';
+import { FadeUp } from '@/components/motion/fade-up';
+
+const REASONS: TimelineStepItem[] = [
+  { id: '1', label: 'High protein', status: 'done' },
+  { id: '2', label: 'Within your budget', status: 'done' },
+  { id: '3', label: 'Fast delivery', status: 'done' },
+  { id: '4', label: 'Balanced through the day', status: 'done' },
+  { id: '5', label: 'Matches your vegetarian preference', status: 'done' },
+];
+
+export function WhyTheseMeals() {
   return (
-    <section className="bg-card rounded-xl p-5 ring-1 ring-white/6">
-      <h3 className="text-sm font-semibold">Why these meals?</h3>
-      <ul className="mt-3 space-y-2 text-sm">
-        {reasons.map((reason) => (
-          <li key={reason} className="text-muted-foreground flex items-center gap-2">
-            <span className="text-[#22C55E]">✓</span>
-            {reason}
-          </li>
-        ))}
-      </ul>
-    </section>
+    <FadeUp>
+      <section className="card-elevated p-5">
+        <h3 className="font-heading text-sm font-semibold tracking-tight">Why these meals?</h3>
+        <Timeline className="mt-4" steps={REASONS} stagger={0.08} />
+      </section>
+    </FadeUp>
   );
 }
