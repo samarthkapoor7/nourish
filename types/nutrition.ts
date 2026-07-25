@@ -48,8 +48,14 @@ export interface MealRecommendation {
   restaurantLogoUrl?: string;
   imageUrl: string;
   rating: number;
+  /**
+   * Restaurant-grain, not per-dish - Swiggy doesn't expose per-dish delivery
+   * time, only a restaurant's own SLA (see mapSwiggyRestaurant). Two meals
+   * from the same restaurant always share this value.
+   */
   etaMinutes: number;
-  distanceKm: number;
+  /** Restaurant-grain, real when available - undefined when the restaurant lookup didn't return one, never fabricated. */
+  distanceKm?: number;
   calories: number;
   proteinGrams: number;
   carbsGrams?: number;
@@ -102,6 +108,8 @@ export interface Restaurant {
   cuisine: string;
   rating: number;
   etaMinutes: number;
+  /** Real when Swiggy's response included it, undefined otherwise - never fabricated. */
+  distanceKm?: number;
   priceForOne: number;
   imageUrl?: string;
   matchReason: string;

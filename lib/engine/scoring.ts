@@ -172,13 +172,85 @@ export interface DailyMealCombination {
 // Bigger, harder-to-substitute meals first, while budget headroom is largest.
 const SLOT_FILL_ORDER: MealSlot[] = ['lunch', 'dinner', 'breakfast', 'snack'];
 
+// ---------------------------------------------------------------------------
+// Cross-restaurant reasoning. Two concerns:
+//
+// 1. Delivery-time realism: two slots sourced from DIFFERENT restaurants
+//    need enough of a gap between their (assumed) delivery times, or the
+//    orders would land on top of each other. etaMinutes is real per-
+//    restaurant data (see lib/engine/agents.ts / mapSwiggyRestaurant) -
+//    restaurant-grain, not per-dish, so two meals from the SAME restaurant
+//    never need this check (one delivery, not two).
+//
+// 2. "Meaningfully improves": switching a slot to a restaurant not already
+//    used elsewhere in the day only happens when it clears an explicit
+//    threshold vs. the best same-restaurant alternative - either it saves
+//    real money or it narrows the day's macro gap by a non-trivial amount.
+//    A marginal difference isn't worth adding a second restaurant (a
+//    second cart to build/confirm) to the day.
+// ---------------------------------------------------------------------------
+
+/** Assumed schedule (minutes since midnight) - matches the slot times components/nourish/today-plan.tsx already schedules against. */
+const SLOT_SCHEDULE_MINUTES: Record<MealSlot, number> = {
+  breakfast: 8 * 60,
+  lunch: 13 * 60,
+  snack: 16 * 60 + 30,
+  dinner: 20 * 60,
+};
+
+/** Extra safety margin on top of the slower of the two restaurants' own ETA. */
+const DELIVERY_BUFFER_MINUTES = 15;
+
+/** Minimum real saving that justifies adding a new restaurant to the day. */
+const MIN_BUDGET_SAVINGS_INR = 40;
+
+/** Minimum absolute reduction in the weighted macro-gap score (see macroGap) that justifies it instead. */
+const MIN_MACRO_GAP_IMPROVEMENT = 0.05;
+
+function adjacentSlots(slot: MealSlot): MealSlot[] {
+  const order: MealSlot[] = ['breakfast', 'lunch', 'snack', 'dinner'];
+  const index = order.indexOf(slot);
+  const neighbors: MealSlot[] = [];
+  if (index > 0) neighbors.push(order[index - 1]);
+  if (index < order.length - 1) neighbors.push(order[index + 1]);
+  return neighbors;
+}
+
 /**
- * Greedily fills each slot with the best-scoring candidate that still fits
- * the REMAINING daily budget (a real running total across slots, not a
- * fixed per-slot share), then runs a local-improvement pass that swaps in
- * better macro-target fits per slot as long as the swap still fits the
- * budget. A slot with no affordable candidate is left unfilled rather than
- * falling back to an over-budget pick.
+ * A candidate is only unrealistic if an ADJACENT slot is already filled
+ * from a DIFFERENT restaurant and the assumed gap between their scheduled
+ * times is shorter than either restaurant's own delivery time (plus
+ * buffer). Same-restaurant neighbors never conflict - one delivery covers
+ * both. Non-adjacent slots are hours apart by construction and can't
+ * plausibly clash, so they're not checked.
+ */
+function isDeliveryRealistic(
+  slot: MealSlot,
+  candidateRestaurantId: string,
+  candidateEtaMinutes: number,
+  selection: SlotSelection,
+): boolean {
+  for (const neighbor of adjacentSlots(slot)) {
+    const neighborMeal = selection[neighbor];
+    if (!neighborMeal || neighborMeal.restaurantId === candidateRestaurantId) continue;
+
+    const gapMinutes = Math.abs(SLOT_SCHEDULE_MINUTES[slot] - SLOT_SCHEDULE_MINUTES[neighbor]);
+    const requiredGap = Math.max(candidateEtaMinutes, neighborMeal.etaMinutes) + DELIVERY_BUFFER_MINUTES;
+    if (gapMinutes < requiredGap) return false;
+  }
+  return true;
+}
+
+/**
+ * Greedily fills each slot with the best-scoring, delivery-realistic
+ * candidate that still fits the REMAINING daily budget (a real running
+ * total across slots, not a fixed per-slot share), then runs a local-
+ * improvement pass that deliberately weighs same-restaurant vs.
+ * cross-restaurant alternatives per slot (see MIN_BUDGET_SAVINGS_INR /
+ * MIN_MACRO_GAP_IMPROVEMENT above) rather than picking whichever candidate
+ * happens to score best regardless of restaurant. A slot with no
+ * affordable, realistic candidate is left unfilled rather than falling
+ * back to an over-budget or unrealistic pick.
  */
 export function selectDailyMealCombination(
   ranked: RankedMeal[],
@@ -207,7 +279,10 @@ export function selectDailyMealCombination(
   for (const slot of SLOT_FILL_ORDER) {
     const remaining = goals.budgetInr - spent;
     const affordable = pools[slot].filter(
-      (meal) => !usedIds.has(meal.id) && meal.price <= remaining,
+      (meal) =>
+        !usedIds.has(meal.id) &&
+        meal.price <= remaining &&
+        isDeliveryRealistic(slot, meal.restaurantId, meal.etaMinutes, selection),
     );
     if (affordable.length === 0) {
       unfilledSlots.push(slot);
@@ -219,10 +294,10 @@ export function selectDailyMealCombination(
     spent += chosen.price;
   }
 
-  // Local improvement: for each filled slot, see if a different candidate
-  // (still within the day's total budget, and not already used elsewhere)
-  // narrows the day's overall macro gap, rather than keeping whichever
-  // candidate happened to be cheapest-first.
+  // Local improvement: for each filled slot, decide - deliberately, not as
+  // a side effect - whether a candidate from a restaurant not already used
+  // elsewhere in the day is worth the switch, vs. the best same-restaurant
+  // alternative. Delivery-unrealistic candidates are excluded outright.
   for (const slot of SLOT_FILL_ORDER) {
     const current = selection[slot];
     if (!current) continue;
@@ -230,26 +305,66 @@ export function selectDailyMealCombination(
     const spentWithoutSlot = spent - current.price;
     const budgetForSlot = goals.budgetInr - spentWithoutSlot;
 
-    let best = current;
-    let bestGap = macroGap(selection, goals);
+    const usedRestaurantIds = new Set(
+      (Object.entries(selection) as [MealSlot, RankedMeal | undefined][])
+        .filter(([s]) => s !== slot)
+        .map(([, meal]) => meal?.restaurantId)
+        .filter((id): id is string => Boolean(id)),
+    );
 
-    for (const candidate of pools[slot]) {
-      if (candidate.id === current.id) continue;
-      if (usedIds.has(candidate.id)) continue;
-      if (candidate.price > budgetForSlot) continue;
+    const eligible = pools[slot].filter(
+      (candidate) =>
+        candidate.id === current.id ||
+        (!usedIds.has(candidate.id) &&
+          candidate.price <= budgetForSlot &&
+          isDeliveryRealistic(slot, candidate.restaurantId, candidate.etaMinutes, selection)),
+    );
+
+    // Same-restaurant and cross-restaurant bests are tracked independently -
+    // a candidate that introduces a new restaurant only ever competes
+    // against the best same-restaurant option on (budget, macro-fit), never
+    // gets silently passed over just because its own macro gap alone isn't
+    // the single smallest of every candidate.
+    let bestSameRestaurant: RankedMeal | undefined;
+    let bestSameRestaurantGap = Infinity;
+    let bestCrossRestaurant: RankedMeal | undefined;
+    let bestCrossRestaurantGap = Infinity;
+
+    for (const candidate of eligible) {
       const trial: SlotSelection = { ...selection, [slot]: candidate };
       const gap = macroGap(trial, goals);
-      if (gap < bestGap) {
-        best = candidate;
-        bestGap = gap;
+
+      if (usedRestaurantIds.has(candidate.restaurantId)) {
+        if (gap < bestSameRestaurantGap) {
+          bestSameRestaurant = candidate;
+          bestSameRestaurantGap = gap;
+        }
+      } else if (gap < bestCrossRestaurantGap) {
+        bestCrossRestaurant = candidate;
+        bestCrossRestaurantGap = gap;
       }
     }
 
-    if (best.id !== current.id) {
+    let chosen = current;
+
+    if (!bestSameRestaurant && bestCrossRestaurant) {
+      // No same-restaurant alternative exists for this slot at all - cross-restaurant by necessity.
+      chosen = bestCrossRestaurant;
+    } else if (bestSameRestaurant && !bestCrossRestaurant) {
+      chosen = bestSameRestaurant;
+    } else if (bestSameRestaurant && bestCrossRestaurant) {
+      const budgetSavings = bestSameRestaurant.price - bestCrossRestaurant.price;
+      const macroImprovement = bestSameRestaurantGap - bestCrossRestaurantGap;
+      const worthSwitching =
+        budgetSavings >= MIN_BUDGET_SAVINGS_INR || macroImprovement >= MIN_MACRO_GAP_IMPROVEMENT;
+      chosen = worthSwitching ? bestCrossRestaurant : bestSameRestaurant;
+    }
+
+    if (chosen.id !== current.id) {
       usedIds.delete(current.id);
-      usedIds.add(best.id);
-      spent = spentWithoutSlot + best.price;
-      selection[slot] = best;
+      usedIds.add(chosen.id);
+      spent = spentWithoutSlot + chosen.price;
+      selection[slot] = chosen;
     }
   }
 
