@@ -69,18 +69,29 @@ export async function runNourishPlanningCycle(input: {
   );
 
   const rejectedLowProtein = candidates.filter((meal) => meal.proteinGrams < 20).length;
-  const rejectedOverBudget = candidates.filter((meal) => meal.price > goals.budgetInr * 0.45).length;
   if (rejectedLowProtein > 0) {
     feed.push(feedEvent('ProteinMissed', `Rejected ${rejectedLowProtein} low-protein meals`));
   }
-  if (rejectedOverBudget > 0) {
-    feed.push(feedEvent('BudgetExceeded', `Rejected ${rejectedOverBudget} over-budget meals`));
-  }
+  // The old "Rejected N over-budget meals" line here (price > 45% of daily
+  // budget) never actually filtered anything from `candidates` - it was
+  // informational-only text that read like enforcement. Real budget
+  // enforcement now happens in nutritionPlannerAgent (selectDailyMealCombination),
+  // whose result is reported truthfully below via plan.budgetFeasible.
 
   const ranked = await mealRankingAgent.run({ candidates, goals, memories });
   feed.push(feedEvent('PlanGenerated', 'Ranked meals by protein density and budget fit'));
 
   const plan = await nutritionPlannerAgent.run({ ranked, goals });
+
+  if (!plan.budgetFeasible) {
+    feed.push(
+      feedEvent(
+        'BudgetExceeded',
+        `No meal combination fit your ₹${goals.budgetInr} daily budget - short by roughly ₹${plan.budgetShortfallInr ?? '?'}. Plan is incomplete rather than over budget.`,
+      ),
+    );
+  }
+
   feed.push(feedEvent('PlanGenerated', `Daily plan completed (${Math.round(plan.confidence * 100)}% confidence)`));
 
   const execution = await executionAgent.run({ plan });

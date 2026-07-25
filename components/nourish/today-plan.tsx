@@ -4,8 +4,9 @@ import Image from 'next/image';
 import { Check, Clock } from 'lucide-react';
 import { CardSkeleton } from '@/components/shared/card-skeleton';
 import { useSwiggyMenu, useSwiggyStatus } from '@/hooks/use-swiggy';
+import { mapMenuItemToRecommendation } from '@/components/nourish/meal-mapping';
 import type { SearchFilter } from '@/components/nourish/home-header';
-import type { MealEntry, MenuItem } from '@/types';
+import type { MealEntry, MealRecommendation, MenuItem } from '@/types';
 import { cn } from '@/lib/utils';
 import { formatCalories, formatCurrency, formatGrams } from '@/utils/format';
 
@@ -29,24 +30,56 @@ const FILTER_TO_MENU_QUERY: Record<SearchFilter, string> = {
 const SLOT_TYPES: MealEntry['type'][] = ['breakfast', 'lunch', 'snack', 'dinner'];
 const SLOT_TIMES = ['08:00', '13:00', '16:30', '20:00'];
 
-function mapMenuToTodayPlan(items: MenuItem[]): MealEntry[] {
-  return items.slice(0, 4).map((item, index) => {
-    const hasEstimate = item.isEstimated === true && typeof item.calories === 'number' && typeof item.proteinGrams === 'number';
+function toMealEntry(meal: MealRecommendation, index: number): MealEntry {
+  return {
+    id: `today-${meal.id}-${index}`,
+    type: SLOT_TYPES[index] ?? 'dinner',
+    title: meal.name,
+    restaurantName: meal.restaurantName,
+    calories: meal.calories,
+    proteinGrams: meal.proteinGrams,
+    isEstimated: meal.isEstimated,
+    isThali: meal.isThali,
+    price: meal.price,
+    scheduledAt: SLOT_TIMES[index] ?? '20:00',
+    ordered: index < 2,
+    imageUrl: meal.imageUrl,
+  };
+}
 
-    return {
-      id: `today-${item.restaurantId}-${item.id}-${index}`,
-      type: SLOT_TYPES[index] ?? 'dinner',
-      title: item.name,
-      restaurantName: item.restaurantName,
-      calories: hasEstimate ? item.calories! : 0,
-      proteinGrams: hasEstimate ? item.proteinGrams! : 0,
-      isEstimated: hasEstimate,
-      price: item.price,
-      scheduledAt: SLOT_TIMES[index] ?? '20:00',
-      ordered: index < 2,
-      imageUrl: item.imageUrl,
-    };
-  });
+function mapMenuToTodayPlan(items: MenuItem[]): MealEntry[] {
+  const candidates = items.map((item, index) => mapMenuItemToRecommendation(index, item));
+
+  // Simple slot fit, mirroring the engine's plausibleSlots: real thali items
+  // and "meal"-shaped names go to lunch/dinner first since a thali standing
+  // in for breakfast/snack would be an unrealistic serving size.
+  const isMainMealShaped = (meal: MealRecommendation) =>
+    meal.isThali || /(bowl|curry|rice|plate|tikka|grilled|biryani)/i.test(meal.name);
+
+  const mainMealCandidates = candidates.filter(isMainMealShaped);
+  const otherCandidates = candidates.filter((meal) => !isMainMealShaped(meal));
+
+  // breakfast, lunch, snack, dinner - lunch/dinner prefer main-meal-shaped
+  // candidates (real thalis included), breakfast/snack prefer the rest.
+  // Each pick is removed from both pools so no meal fills two slots.
+  const slotPreference: Array<MealRecommendation[][]> = [
+    [otherCandidates, mainMealCandidates],
+    [mainMealCandidates, otherCandidates],
+    [otherCandidates, mainMealCandidates],
+    [mainMealCandidates, otherCandidates],
+  ];
+
+  const usedIds = new Set<string>();
+  const ordered: MealRecommendation[] = [];
+
+  for (const pools of slotPreference) {
+    const pick = pools.flat().find((meal) => !usedIds.has(meal.id));
+    if (!pick) continue;
+    usedIds.add(pick.id);
+    ordered.push(pick);
+  }
+
+  return ordered.map(toMealEntry);
 }
 
 function getStatus(meals: MealEntry[], index: number): MealStatus {
@@ -149,6 +182,11 @@ export function TodayPlan({
               <div className="min-w-0 flex-1">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
+                    {meal.isThali && (
+                      <span className="mb-0.5 inline-block rounded bg-[#FC8019]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#FC8019]">
+                        THALI
+                      </span>
+                    )}
                     <p className="truncate font-medium">{meal.title}</p>
                     <p className="text-muted-foreground mt-0.5 truncate text-sm">
                       {meal.restaurantName || 'Restaurant unknown'} · {meal.scheduledAt}
