@@ -10,7 +10,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test:budget-selection": "tsx scripts/test-budget-selection.ts",
-    "test:meal-bundling": "tsx scripts/test-meal-bundling.ts"
+    "test:meal-bundling": "tsx scripts/test-meal-bundling.ts",
+    "test:cross-restaurant": "tsx scripts/test-cross-restaurant-selection.ts"
   },
   "dependencies": {
     "@ai-sdk/openai": "^4.0.8",

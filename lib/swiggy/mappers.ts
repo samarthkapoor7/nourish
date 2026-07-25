@@ -103,6 +103,7 @@ export function mapSwiggyRestaurant(restaurant: SwiggyRestaurant): Restaurant {
     cuisine: formatCuisines(record.cuisines ?? record.cuisine ?? record.cuisineTypes),
     rating,
     etaMinutes: parseEtaMinutes(record.sla ?? record.deliveryTime ?? record.etaMinutes),
+    distanceKm: record.distanceKm != null ? distanceKm : undefined,
     priceForOne: formatPriceForOne(record.costForTwo ?? record.priceForOne ?? record.costForTwoString),
     imageUrl: extractSwiggyImageUrl(record),
     matchReason:

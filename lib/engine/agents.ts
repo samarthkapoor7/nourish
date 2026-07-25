@@ -10,14 +10,24 @@ import type {
 } from '@/lib/engine/types';
 import { scoreMeal, selectDailyMealCombination } from '@/lib/engine/scoring';
 import { getDefaultUserSettings } from '@/lib/user-settings';
-import { getSwiggyAddressOptions, searchSwiggyMenu } from '@/services/restaurant.service';
+import {
+  getSwiggyAddressOptions,
+  searchSwiggyMenu,
+  searchSwiggyRestaurants,
+} from '@/services/restaurant.service';
 import {
   dishNutritionKey,
   getDishNutritionEstimates,
   type DishNutritionEstimate,
 } from '@/services/nutrition.service';
-import { extractItemRestaurantId, extractItemRestaurantName } from '@/lib/swiggy/mappers';
+import { extractItemRestaurantId, extractItemRestaurantName, mapSwiggyRestaurant } from '@/lib/swiggy/mappers';
 import { isThaliMeal } from '@/lib/engine/bundling';
+
+/** Real per-restaurant delivery data (see mapSwiggyRestaurant) - restaurant-grain, never per-dish. */
+interface RestaurantDeliveryInfo {
+  etaMinutes: number;
+  distanceKm?: number;
+}
 
 interface DiscoveredMenuItem {
   id?: string;
@@ -30,10 +40,14 @@ interface DiscoveredMenuItem {
   description?: string;
 }
 
+/** Same "unknown SLA" default parseEtaMinutes itself falls back to - not a new fabrication, just reused when a discovered item's restaurant wasn't found in search_restaurants results. */
+const DEFAULT_ETA_MINUTES = 30;
+
 function toMealRecommendation(
   item: DiscoveredMenuItem,
   index: number,
   estimate: DishNutritionEstimate | undefined,
+  delivery: RestaurantDeliveryInfo | undefined,
 ): MealRecommendation {
   const hasEstimate = estimate !== undefined;
   const name = item.name ?? `Meal ${index + 1}`;
@@ -48,8 +62,8 @@ function toMealRecommendation(
       item.imageUrl ??
       'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=600&h=400&fit=crop',
     rating: Number((4.2 + (index % 6) * 0.1).toFixed(1)),
-    etaMinutes: 14 + (index % 6) * 4,
-    distanceKm: Number((1 + index * 0.25).toFixed(1)),
+    etaMinutes: delivery?.etaMinutes ?? DEFAULT_ETA_MINUTES,
+    distanceKm: delivery?.distanceKm,
     calories: hasEstimate ? estimate.calories : 0,
     proteinGrams: hasEstimate ? estimate.proteinGrams : 0,
     carbsGrams: estimate?.carbsGrams,
@@ -165,6 +179,20 @@ export const restaurantDiscoveryAgent: AgentModule<
         })),
     );
 
+    // Real per-restaurant delivery data (search_restaurants), not fabricated
+    // per-item - restaurant-grain is the actual grain Swiggy exposes. Same
+    // query as the menu search, to maximize overlap with discovered
+    // restaurants; search_restaurants and search_menu are independently
+    // scoped though, so some discovered restaurants may not come back here
+    // and fall through to DEFAULT_ETA_MINUTES below - a known coverage gap,
+    // not a fabrication.
+    const restaurantResult = await searchSwiggyRestaurants({ addressId, query });
+    const deliveryByRestaurant = new Map<string, RestaurantDeliveryInfo>();
+    for (const restaurant of restaurantResult.restaurants) {
+      const mapped = mapSwiggyRestaurant(restaurant);
+      deliveryByRestaurant.set(mapped.id, { etaMinutes: mapped.etaMinutes, distanceKm: mapped.distanceKm });
+    }
+
     return discovered
       .map((item, index) =>
         toMealRecommendation(
@@ -173,6 +201,7 @@ export const restaurantDiscoveryAgent: AgentModule<
           item.restaurantId && item.id
             ? estimates.get(dishNutritionKey({ restaurantId: item.restaurantId, itemId: item.id }))
             : undefined,
+          item.restaurantId ? deliveryByRestaurant.get(item.restaurantId) : undefined,
         ),
       )
       .filter((m) => (vegOnly ? m.isVeg : true));
