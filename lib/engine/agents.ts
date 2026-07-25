@@ -225,8 +225,16 @@ export const nutritionPlannerAgent: AgentModule<
   name: 'nutrition-planner-agent',
   async run({ ranked, goals }) {
     const combination = selectDailyMealCombination(ranked, goals);
-    const { breakfast, lunch, snack, dinner, budgetFeasible, budgetShortfallInr, unfilledSlots } =
-      combination;
+    const {
+      breakfast,
+      lunch,
+      snack,
+      dinner,
+      budgetFeasible,
+      budgetShortfallInr,
+      unfilledSlots,
+      unfilledReasons,
+    } = combination;
 
     const filled = [breakfast, lunch, snack, dinner].filter(
       (meal): meal is RankedMeal => meal !== undefined,
@@ -251,19 +259,46 @@ export const nutritionPlannerAgent: AgentModule<
     const restaurantCount = new Set(filled.map((meal) => meal.restaurantId).filter(Boolean)).size;
     const multiRestaurant = restaurantCount > 1;
 
-    const summary = budgetFeasible
-      ? "Today's plan jointly optimizes protein, calories, and budget across all four meals - no meal was picked without checking what it leaves for the rest of the day."
-      : `Couldn't fit a full day within your ₹${goals.budgetInr} budget - short by roughly ₹${budgetShortfallInr ?? '?'}. Filled ${filled.length}/4 slots; ${unfilledSlots.join(', ')} left unfilled rather than picking an over-budget meal.`;
+    const noCandidateSlots = unfilledSlots.filter((slot) => unfilledReasons[slot] === 'no_candidates');
+    const budgetSlots = unfilledSlots.filter((slot) => unfilledReasons[slot] === 'budget');
+    const constraintSlots = unfilledSlots.filter((slot) => unfilledReasons[slot] === 'constraints');
 
-    const explainability = budgetFeasible
-      ? [
-          `Selected within a shared ₹${goals.budgetInr} daily budget (spent ₹${totals.spendInr}), not a fixed per-meal share`,
-          'Each slot filled with the highest-scoring affordable candidate, then locally swapped where it narrowed the day\'s macro gap without exceeding budget',
-        ]
-      : [
-          `Budget infeasible: ${unfilledSlots.join(', ')} had no candidate that fit the remaining budget`,
-          `Approximate shortfall: ₹${budgetShortfallInr ?? '?'}`,
-        ];
+    let summary: string;
+    if (unfilledSlots.length === 0) {
+      summary =
+        "Today's plan jointly optimizes protein, calories, and budget across all four meals - no meal was picked without checking what it leaves for the rest of the day.";
+    } else if (!budgetFeasible && noCandidateSlots.length === 0 && constraintSlots.length === 0) {
+      summary = `Couldn't fit a full day within your ₹${goals.budgetInr} budget - short by roughly ₹${budgetShortfallInr ?? '?'}. Filled ${filled.length}/4 slots; ${budgetSlots.join(', ')} left unfilled rather than picking an over-budget meal.`;
+    } else if (noCandidateSlots.length > 0 && budgetSlots.length === 0) {
+      summary = `Couldn't find matching dishes for ${noCandidateSlots.join(', ')} from nearby menus${constraintSlots.length ? ` (${constraintSlots.join(', ')} blocked by delivery timing)` : ''}. Filled ${filled.length}/4 slots - not a budget problem (₹${totals.spendInr} of ₹${goals.budgetInr} used).`;
+    } else if (!budgetFeasible) {
+      summary = `Plan incomplete: ${budgetSlots.join(', ') || 'some slots'} over remaining budget (short ~₹${budgetShortfallInr ?? '?'})${noCandidateSlots.length ? `; no menu matches for ${noCandidateSlots.join(', ')}` : ''}${constraintSlots.length ? `; ${constraintSlots.join(', ')} blocked by delivery timing` : ''}. Filled ${filled.length}/4.`;
+    } else {
+      summary = `Plan incomplete for ${unfilledSlots.join(', ')} (delivery timing / already-used dishes), not because of budget. Filled ${filled.length}/4 slots with ₹${totals.spendInr} of ₹${goals.budgetInr}.`;
+    }
+
+    const explainability =
+      unfilledSlots.length === 0
+        ? [
+            `Selected within a shared ₹${goals.budgetInr} daily budget (spent ₹${totals.spendInr}), not a fixed per-meal share`,
+            'Each slot filled with the highest-scoring affordable candidate, then locally swapped where it narrowed the day\'s macro gap without exceeding budget',
+          ]
+        : [
+            ...(budgetSlots.length
+              ? [
+                  `Budget blocked: ${budgetSlots.join(', ')} had no unused candidate within the remaining budget`,
+                  `Approximate shortfall: ₹${budgetShortfallInr ?? '?'}`,
+                ]
+              : []),
+            ...(noCandidateSlots.length
+              ? [`No plausible menu matches for: ${noCandidateSlots.join(', ')}`]
+              : []),
+            ...(constraintSlots.length
+              ? [
+                  `Soft constraints blocked: ${constraintSlots.join(', ')} (delivery timing overlap or dish already used in another slot)`,
+                ]
+              : []),
+          ];
 
     return {
       breakfast,
@@ -273,6 +308,8 @@ export const nutritionPlannerAgent: AgentModule<
       totals,
       budgetFeasible,
       budgetShortfallInr,
+      unfilledSlots,
+      unfilledReasons,
       restaurantCount,
       multiRestaurant,
       confidence,

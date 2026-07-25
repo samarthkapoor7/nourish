@@ -64,6 +64,7 @@ export const RankedMealSchema = z.object({
   /** True when this is a real, single menu item that's itself a thali/combo - see lib/engine/bundling.ts. */
   isThali: z.boolean().optional(),
   etaMinutes: z.number(),
+  imageUrl: z.string().optional(),
   score: z.number(),
   confidence: z.number().min(0).max(1),
   reasons: z.array(z.string()),
@@ -83,10 +84,21 @@ export const DailyPlanSchema = z.object({
     fatGrams: z.number(),
     spendInr: z.number(),
   }),
-  /** False when no meal combination could be found within goals.budgetInr - see selectDailyMealCombination. */
+  /** False when at least one slot failed because remaining budget couldn't cover any priced candidate. Empty pools are not budget failures. */
   budgetFeasible: z.boolean(),
-  /** Estimated shortfall (cheapest full-day combo found minus the budget), only set when budgetFeasible is false. */
+  /** Estimated shortfall for budget-blocked slots only; omitted when budgetFeasible is true. */
   budgetShortfallInr: z.number().optional(),
+  /** Slots left empty after selection (budget, empty pool, or soft constraints). */
+  unfilledSlots: z.array(z.enum(['breakfast', 'lunch', 'snack', 'dinner'])).default([]),
+  /** Per-slot reason for emptiness - drives UI copy so we don't blame budget for empty pools. */
+  unfilledReasons: z
+    .object({
+      breakfast: z.enum(['no_candidates', 'budget', 'constraints']).optional(),
+      lunch: z.enum(['no_candidates', 'budget', 'constraints']).optional(),
+      snack: z.enum(['no_candidates', 'budget', 'constraints']).optional(),
+      dinner: z.enum(['no_candidates', 'budget', 'constraints']).optional(),
+    })
+    .default({}),
   /** Count of distinct real restaurantIds across filled slots - see nutritionPlannerAgent. */
   restaurantCount: z.number().int().min(0),
   /** True when filled slots span more than one restaurant - each such slot needs its own separate cart/order (see buildSwiggyCartForMeal, which is single-restaurant per call). */
