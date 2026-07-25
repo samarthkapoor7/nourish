@@ -118,8 +118,46 @@ const ranked: RankedMeal[] = [
 // --- Test 3: no candidates at all ---
 {
   const result = selectDailyMealCombination([], goals);
-  assert(result.budgetFeasible === false, 'Test 3: empty candidate list is infeasible');
+  assert(result.budgetFeasible === true, 'Test 3: empty pools are not a budget failure');
+  assert(result.budgetShortfallInr === undefined, 'Test 3: no rupee shortfall when nothing was priced');
   assert(result.unfilledSlots.length === 4, 'Test 3: all four slots unfilled with no candidates');
+  assert(
+    result.unfilledSlots.every((slot) => result.unfilledReasons[slot] === 'no_candidates'),
+    'Test 3: every empty slot is marked no_candidates',
+  );
+}
+
+// --- Test 4: lunch-only keyword shapes must still be eligible for dinner ---
+// Reproduces the "Short by ₹0" / 1-of-4 screenshot: a high-protein bowl catalog
+// used to fill lunch only, leave dinner/breakfast/snack empty, and report a
+// fake ₹0 budget shortfall.
+{
+  const bowlsOnly: RankedMeal[] = [
+    meal({ id: 'bowl1', name: 'Paneer Protein Bowl', price: 280, calories: 620, proteinGrams: 38, score: 90 }),
+    meal({ id: 'bowl2', name: 'Quinoa Power Bowl', price: 260, calories: 580, proteinGrams: 32, score: 88 }),
+    meal({ id: 'bowl3', name: 'Tofu Rice Bowl Meal', price: 240, calories: 540, proteinGrams: 28, score: 85 }),
+    meal({ id: 'bowl4', name: 'Chicken Salad Bowl', price: 300, calories: 500, proteinGrams: 40, score: 92 }),
+  ].sort((a, b) => b.score - a.score);
+
+  const result = selectDailyMealCombination(bowlsOnly, goals);
+  assert(result.lunch !== undefined, 'Test 4: lunch fills from bowl catalog');
+  assert(result.dinner !== undefined, 'Test 4: dinner also fills from lunch-shaped bowls');
+  assert(
+    result.budgetShortfallInr === undefined || result.budgetFeasible,
+    'Test 4: does not invent a ₹0 budget shortfall for empty snack/breakfast pools',
+  );
+  if (result.unfilledSlots.includes('breakfast')) {
+    assert(
+      result.unfilledReasons.breakfast === 'no_candidates',
+      'Test 4: empty breakfast is no_candidates, not budget',
+    );
+  }
+  if (result.unfilledSlots.includes('snack')) {
+    assert(
+      result.unfilledReasons.snack === 'no_candidates',
+      'Test 4: empty snack is no_candidates, not budget',
+    );
+  }
 }
 
 if (failures > 0) {

@@ -1,14 +1,26 @@
-export default function ActivityPage() {
-  const logs = [
-    'Scanning restaurants near your saved address',
-    'Checking discount eligibility and coupon combinations',
-    'Evaluating protein per rupee for lunch and dinner',
-    'Monitoring menu changes from top matched restaurants',
-    'Preparing fallback meals for stock-outs',
-  ];
+import { Card, CardContent } from '@/components/ui/card';
+import { Timeline, type TimelineStepItem } from '@/components/ui/timeline';
+import { FadeUp } from '@/components/motion/fade-up';
+import { StatusChip } from '@/components/ui/filter-chips';
 
+const PLAN_LOGS: TimelineStepItem[] = [
+  { id: '1', label: 'Scanning restaurants near your saved address', timestamp: '11:01', status: 'done' },
+  { id: '2', label: 'Checking discount eligibility and coupon combinations', timestamp: '11:02', status: 'done' },
+  { id: '3', label: 'Evaluating protein per rupee for lunch and dinner', timestamp: '11:03', status: 'done' },
+  { id: '4', label: 'Monitoring menu changes from top matched restaurants', timestamp: '11:04', status: 'done' },
+  { id: '5', label: 'Preparing fallback meals for stock-outs', timestamp: '11:05', status: 'done' },
+];
+
+const LUNCH_REASONS = [
+  'Highest protein among nearby options',
+  "₹48 cheaper than yesterday's lunch",
+  'Keeps budget room for dinner',
+  'Estimated delivery time under 20 minutes',
+];
+
+export default function ActivityPage() {
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
+    <FadeUp className="mx-auto max-w-5xl space-y-6">
       <div>
         <h2 className="text-2xl font-bold tracking-tight sm:text-3xl">Nutrition Assistant</h2>
         <p className="text-muted-foreground text-sm">
@@ -16,29 +28,29 @@ export default function ActivityPage() {
         </p>
       </div>
 
-      <section className="bg-card rounded-xl p-4 ring-1 ring-white/6">
-        <p className="text-sm font-semibold">Plan generation log</p>
-        <ol className="mt-4 space-y-2">
-          {logs.map((log, index) => (
-            <li key={log} className="flex items-start gap-3 rounded-lg bg-white/[0.02] px-3 py-2.5">
-              <span className="text-muted-foreground w-12 shrink-0 font-mono text-xs">
-                11:0{index + 1}
-              </span>
-              <span className="text-sm">{log}</span>
-            </li>
-          ))}
-        </ol>
-      </section>
+      <Card className="card-elevated">
+        <CardContent className="p-5">
+          <div className="flex items-center justify-between mb-4">
+            <p className="text-sm font-semibold">Plan generation log</p>
+            <div className="ai-shimmer h-1.5 w-16 rounded-full overflow-hidden" />
+          </div>
+          <Timeline steps={PLAN_LOGS} />
+        </CardContent>
+      </Card>
 
-      <section className="bg-card rounded-xl p-4 ring-1 ring-white/6">
-        <p className="text-sm font-semibold">Why today&apos;s lunch was selected</p>
-        <ul className="text-muted-foreground mt-3 space-y-1.5 text-sm">
-          <li>• Highest protein among nearby options</li>
-          <li>• ₹48 cheaper than yesterday&apos;s lunch</li>
-          <li>• Keeps budget room for dinner</li>
-          <li>• Estimated delivery time under 20 minutes</li>
-        </ul>
-      </section>
-    </div>
+      <Card className="card-elevated">
+        <CardContent className="p-5">
+          <p className="text-sm font-semibold mb-4">Why today&apos;s lunch was selected</p>
+          <ul className="space-y-2">
+            {LUNCH_REASONS.map((reason) => (
+              <li key={reason} className="flex items-start gap-2">
+                <StatusChip tone="success" className="mt-0.5">✓</StatusChip>
+                <span className="text-sm">{reason}</span>
+              </li>
+            ))}
+          </ul>
+        </CardContent>
+      </Card>
+    </FadeUp>
   );
 }

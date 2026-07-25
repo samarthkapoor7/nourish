@@ -1,10 +1,9 @@
 'use client';
 
 import Image from 'next/image';
-import Link from 'next/link';
-import { AlertCircle, Plug } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { AlertCircle, Plug, Utensils } from 'lucide-react';
 import { isSwiggyReauthError } from '@/hooks/use-swiggy';
+import { EmptyState } from '@/components/ui/empty-state';
 
 interface SwiggyConnectPromptProps {
   title?: string;
@@ -20,26 +19,17 @@ export function SwiggyConnectPrompt({
   const needsReauth = isSwiggyReauthError(error);
 
   return (
-    <div className="border-border bg-card/50 flex flex-col items-center justify-center gap-4 rounded-2xl border px-6 py-10 text-center">
-      <div className="bg-primary/10 text-primary flex size-12 items-center justify-center rounded-full">
-        {needsReauth ? <AlertCircle className="size-6" /> : <Plug className="size-6" />}
-      </div>
-      <div className="space-y-1">
-        <p className="text-sm font-medium">
-          {needsReauth ? 'Swiggy session expired' : title}
-        </p>
-        <p className="text-muted-foreground mx-auto max-w-md text-sm">
-          {needsReauth
-            ? 'Your Swiggy sign-in has expired. Connect again to keep loading live data.'
-            : message}
-        </p>
-      </div>
-      <Button asChild>
-        <Link href="/api/auth/swiggy/login">
-          {needsReauth ? 'Reconnect Swiggy' : 'Connect Swiggy'}
-        </Link>
-      </Button>
-    </div>
+    <EmptyState
+      title={needsReauth ? 'Swiggy session expired' : title}
+      message={
+        needsReauth
+          ? 'Your Swiggy sign-in has expired. Connect again to keep loading live data.'
+          : message
+      }
+      ctaLabel={needsReauth ? 'Reconnect Swiggy' : 'Connect Swiggy'}
+      ctaHref="/api/auth/swiggy/login"
+      icon={needsReauth ? AlertCircle : Plug}
+    />
   );
 }
 
@@ -58,8 +48,12 @@ export function SwiggyFoodImage({
 }: SwiggyFoodImageProps) {
   if (!src) {
     return (
-      <div className="bg-muted text-muted-foreground flex size-full items-center justify-center text-xs">
-        No image
+      <div
+        className="meal-image-placeholder text-primary/50 flex size-full flex-col items-center justify-center gap-1"
+        aria-hidden
+      >
+        <Utensils className="size-5" strokeWidth={1.5} />
+        <span className="sr-only">{alt}</span>
       </div>
     );
   }

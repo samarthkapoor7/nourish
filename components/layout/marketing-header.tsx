@@ -15,7 +15,11 @@ export function MarketingHeader() {
           <Button asChild variant="ghost" size="sm" className="rounded-xl">
             <Link href="/login">Log in</Link>
           </Button>
-          <Button asChild size="sm" className="rounded-xl">
+          <Button
+            asChild
+            size="sm"
+            className="btn-shimmer bg-brand hover:bg-brand-dark rounded-xl font-semibold shadow-[0_8px_20px_rgba(252,128,25,0.25)]"
+          >
             <Link href="/onboarding">Plan Today&apos;s Meals</Link>
           </Button>
         </nav>

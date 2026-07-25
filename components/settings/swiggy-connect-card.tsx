@@ -21,7 +21,7 @@ import {
   useSwiggyLogout,
   useSwiggyStatus,
 } from '@/hooks/use-swiggy';
-import { SwiggyConnectPrompt } from '@/components/swiggy/swiggy-ui';
+import { EmptyState } from '@/components/ui/empty-state';
 
 export function SwiggyConnectCard() {
   const searchParams = useSearchParams();
@@ -39,7 +39,7 @@ export function SwiggyConnectCard() {
 
   if (statusQuery.isLoading) {
     return (
-      <Card className="bg-card rounded-xl ring-1 ring-white/6">
+      <Card className="card-elevated">
         <CardContent className="flex items-center justify-center py-10">
           <Loader2 className="text-muted-foreground size-5 animate-spin" />
         </CardContent>
@@ -49,22 +49,17 @@ export function SwiggyConnectCard() {
 
   if (!connected) {
     return (
-      <Card className="bg-card rounded-xl ring-1 ring-white/6">
-        <CardHeader>
-          <CardTitle className="text-base">Swiggy</CardTitle>
-          <CardDescription>
-            Connect your Swiggy account to load real restaurants and menus on the dashboard.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <SwiggyConnectPrompt />
-        </CardContent>
-      </Card>
+      <EmptyState
+        title="Connect Swiggy to see live restaurants"
+        message="Connect your Swiggy account to load real restaurants and menus near your delivery address."
+        ctaLabel="Connect Swiggy"
+        ctaHref="/api/auth/swiggy/login"
+      />
     );
   }
 
   return (
-    <Card className="bg-card rounded-xl ring-1 ring-white/6">
+    <Card className="card-elevated">
       <CardHeader>
         <CardTitle className="text-base">Swiggy</CardTitle>
         <CardDescription>Connected — live restaurant and menu data is enabled.</CardDescription>

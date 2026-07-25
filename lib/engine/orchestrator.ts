@@ -56,9 +56,24 @@ export async function runNourishPlanningCycle(input: {
   const memories = await memoryAgent.run({ userId: goals.userId });
 
   feed.push(feedEvent('PlanGenerated', 'Scanning nearby restaurants and menus'));
-  const candidates = await restaurantDiscoveryAgent.run({
-    query: input.query ?? 'high protein',
-    vegOnly: input.vegOnly,
+  // Slot-flavored queries so breakfast/snack aren't starved when the base
+  // query (e.g. "high protein") only returns lunch-shaped bowls/meals.
+  const baseQuery = input.query ?? 'high protein';
+  const slotQueries = [
+    `${baseQuery} breakfast`,
+    `${baseQuery} lunch`,
+    `${baseQuery} snack`,
+    `${baseQuery} dinner`,
+  ];
+  const discoveredBatches = await Promise.all(
+    slotQueries.map((query) => restaurantDiscoveryAgent.run({ query, vegOnly: input.vegOnly })),
+  );
+  const seen = new Set<string>();
+  const candidates = discoveredBatches.flat().filter((meal) => {
+    const key = meal.itemId ? `${meal.restaurantId}:${meal.itemId}` : meal.id;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
   });
 
   feed.push(
@@ -88,6 +103,13 @@ export async function runNourishPlanningCycle(input: {
       feedEvent(
         'BudgetExceeded',
         `No meal combination fit your ₹${goals.budgetInr} daily budget - short by roughly ₹${plan.budgetShortfallInr ?? '?'}. Plan is incomplete rather than over budget.`,
+      ),
+    );
+  } else if ((plan.unfilledSlots?.length ?? 0) > 0) {
+    feed.push(
+      feedEvent(
+        'PlanGenerated',
+        `Plan incomplete for ${plan.unfilledSlots.join(', ')} - not a budget failure (see unfilledReasons).`,
       ),
     );
   }

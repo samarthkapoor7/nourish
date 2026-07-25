@@ -52,19 +52,34 @@ function cartItemsSummary(cart: SwiggyFoodCartResponse['cart']) {
   ));
 }
 
-function MealSlotCard({ slot, meal }: { slot: (typeof SLOT_ORDER)[number]; meal?: RankedMeal }) {
+function MealSlotCard({
+  slot,
+  meal,
+  reason,
+}: {
+  slot: (typeof SLOT_ORDER)[number];
+  meal?: RankedMeal;
+  reason?: 'no_candidates' | 'budget' | 'constraints';
+}) {
   const [cartState, setCartState] = useState<SwiggyFoodCartResponse | null>(null);
   const buildCart = useBuildSwiggyFoodCart();
   const placeOrder = usePlaceSwiggyOrder();
 
   if (!meal) {
+    const emptyCopy =
+      reason === 'budget'
+        ? 'No meal fit your remaining budget for this slot'
+        : reason === 'constraints'
+          ? 'No meal worked with delivery timing for this slot'
+          : 'No matching meals found nearby for this slot';
+
     return (
-      <div className="bg-card flex items-center justify-between gap-3 rounded-xl p-4 ring-1 ring-white/6">
+      <div className="bg-card/70 border-border flex items-center justify-between gap-3 rounded-2xl border border-dashed px-4 py-5">
         <div>
-          <p className="text-muted-foreground text-xs font-semibold uppercase tracking-wide">
+          <p className="text-brand text-[11px] font-semibold tracking-[0.08em] uppercase">
             {MEAL_LABEL[slot]}
           </p>
-          <p className="mt-1 text-sm">No meal fit your remaining budget for this slot</p>
+          <p className="text-muted-foreground mt-1 text-sm">{emptyCopy}</p>
         </div>
       </div>
     );
@@ -111,24 +126,24 @@ function MealSlotCard({ slot, meal }: { slot: (typeof SLOT_ORDER)[number]; meal?
   };
 
   return (
-    <div className="bg-card flex gap-4 rounded-xl p-4 ring-1 ring-white/6">
-      <div className="relative size-16 shrink-0 overflow-hidden rounded-lg">
-        <SwiggyFoodImage src={undefined} alt={meal.name} sizes="64px" />
+    <div className="bg-card border-border flex gap-4 rounded-2xl border p-4 shadow-[0_2px_16px_rgba(28,25,23,0.05)] transition-smooth hover:border-brand/25">
+      <div className="relative size-20 shrink-0 overflow-hidden rounded-xl">
+        <SwiggyFoodImage src={meal.imageUrl} alt={meal.name} sizes="80px" />
       </div>
 
       <div className="min-w-0 flex-1 space-y-2">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-muted-foreground text-xs font-semibold uppercase tracking-wide">
+            <p className="text-brand text-[11px] font-semibold tracking-[0.08em] uppercase">
               {MEAL_LABEL[slot]}
             </p>
             <div className="mt-0.5 flex items-center gap-1.5">
               {meal.isThali && (
-                <span className="inline-block rounded bg-[#FC8019]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#FC8019]">
+                <span className="inline-block rounded-md bg-[#FC8019]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#FC8019]">
                   THALI
                 </span>
               )}
-              <p className="truncate font-medium">{meal.name}</p>
+              <p className="truncate text-[15px] font-semibold tracking-tight">{meal.name}</p>
             </div>
             <p className="text-muted-foreground mt-0.5 flex items-center gap-1 truncate text-sm">
               <Store className="size-3 shrink-0" />
@@ -138,7 +153,9 @@ function MealSlotCard({ slot, meal }: { slot: (typeof SLOT_ORDER)[number]; meal?
               {meal.etaMinutes} min
             </p>
           </div>
-          <p className="shrink-0 text-sm font-semibold">{formatCurrency(meal.price)}</p>
+          <p className="text-foreground shrink-0 text-base font-semibold tabular-nums">
+            {formatCurrency(meal.price)}
+          </p>
         </div>
 
         <p className="text-muted-foreground text-xs">
@@ -212,10 +229,13 @@ export function TodayEnginePlan() {
 
   if (!connected) {
     return (
-      <section className="space-y-4">
+      <section className="space-y-5">
         <div>
-          <h2 className="text-lg font-semibold">Today&apos;s plan</h2>
-          <p className="text-muted-foreground text-sm">Connect Swiggy to generate a real, optimized plan</p>
+          <p className="text-brand text-xs font-semibold tracking-[0.12em] uppercase">Your day</p>
+          <h2 className="font-heading mt-1 text-2xl font-semibold tracking-tight">Today&apos;s plan</h2>
+          <p className="text-muted-foreground mt-1 text-sm">
+            Connect Swiggy to generate a real, optimized plan
+          </p>
         </div>
         <SwiggyConnectPrompt
           title="Connect Swiggy to build today's plan"
@@ -229,10 +249,11 @@ export function TodayEnginePlan() {
 
   if (planQuery.isError) {
     return (
-      <section className="space-y-4">
+      <section className="space-y-5">
         <div>
-          <h2 className="text-lg font-semibold">Today&apos;s plan</h2>
-          <p className="text-muted-foreground text-sm">Could not generate today&apos;s plan</p>
+          <p className="text-brand text-xs font-semibold tracking-[0.12em] uppercase">Your day</p>
+          <h2 className="font-heading mt-1 text-2xl font-semibold tracking-tight">Today&apos;s plan</h2>
+          <p className="text-muted-foreground mt-1 text-sm">Could not generate today&apos;s plan</p>
         </div>
         <ErrorState message={planQuery.error.message} onRetry={() => planQuery.refetch()} />
       </section>
@@ -245,24 +266,32 @@ export function TodayEnginePlan() {
   const slots: Array<{ slot: (typeof SLOT_ORDER)[number]; meal?: RankedMeal }> = SLOT_ORDER.map(
     (slot) => ({ slot, meal: plan[slot] }),
   );
-
-  const macroTargets = [
-    { label: 'Calories', value: plan.totals.calories, format: formatCalories },
-    { label: 'Protein', value: plan.totals.proteinGrams, format: formatGrams },
-  ];
+  const unfilled = slots.filter((s) => !s.meal);
+  const unfilledReasons = plan.unfilledReasons ?? {};
+  const hasBudgetFailure = !plan.budgetFeasible;
+  const hasAvailabilityFailure = unfilled.some(
+    (s) => unfilledReasons[s.slot] === 'no_candidates' || unfilledReasons[s.slot] === 'constraints',
+  );
+  const filledCount = slots.filter((s) => s.meal).length;
 
   return (
-    <section className="space-y-4">
-      <div>
-        <h2 className="text-lg font-semibold">Today&apos;s plan</h2>
-        <p className="text-muted-foreground text-sm">{plan.summary}</p>
+    <section className="plan-surface space-y-6 p-5 sm:p-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="max-w-xl">
+          <p className="text-brand text-xs font-semibold tracking-[0.12em] uppercase">Your day</p>
+          <h2 className="font-heading mt-1 text-2xl font-semibold tracking-tight">Today&apos;s plan</h2>
+          <p className="text-muted-foreground mt-1.5 text-sm leading-relaxed">{plan.summary}</p>
+        </div>
+        <p className="text-muted-foreground text-xs tabular-nums">
+          {filledCount}/4 meals ready
+        </p>
       </div>
 
-      {!plan.budgetFeasible && (
-        <div className="flex items-start gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4">
-          <AlertTriangle className="mt-0.5 size-5 shrink-0 text-amber-500" />
+      {hasBudgetFailure && (
+        <div className="flex items-start gap-3 rounded-2xl border border-amber-600/20 bg-amber-500/10 p-4">
+          <AlertTriangle className="mt-0.5 size-5 shrink-0 text-amber-600" />
           <div className="space-y-1">
-            <p className="text-sm font-semibold text-amber-600 dark:text-amber-400">
+            <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">
               Couldn&apos;t fit today&apos;s full budget
             </p>
             <p className="text-muted-foreground text-sm">
@@ -270,45 +299,66 @@ export function TodayEnginePlan() {
               {typeof plan.budgetShortfallInr === 'number'
                 ? formatCurrency(plan.budgetShortfallInr)
                 : 'an unknown amount'}
-              . {slots.filter((s) => !s.meal).length} of 4 slots couldn&apos;t be filled within budget rather
-              than picking an over-budget meal:{' '}
-              {slots
-                .filter((s) => !s.meal)
-                .map((s) => MEAL_LABEL[s.slot])
-                .join(', ') || 'none'}
-              .
+              .{' '}
+              {SLOT_ORDER.filter((slot) => unfilledReasons[slot] === 'budget')
+                .map((slot) => MEAL_LABEL[slot])
+                .join(', ') || 'Some slots'}{' '}
+              couldn&apos;t be filled within budget rather than picking an over-budget meal.
             </p>
           </div>
         </div>
       )}
 
-      <div className="bg-card space-y-3 rounded-xl p-4 ring-1 ring-white/6">
-        <div className="flex items-center justify-between gap-3">
-          <p className="text-sm font-semibold">Running total</p>
-          <div className="flex items-center gap-2">
-            <span className="text-sm font-semibold">{formatCurrency(plan.totals.spendInr)}</span>
-            {plan.multiRestaurant && (
-              <Badge
-                variant="secondary"
-                className="h-5 rounded bg-[#FC8019]/15 px-1.5 text-[10px] font-semibold text-[#FC8019]"
-              >
-                {plan.restaurantCount} restaurants today
-              </Badge>
-            )}
+      {!hasBudgetFailure && hasAvailabilityFailure && (
+        <div className="flex items-start gap-3 rounded-2xl border border-amber-600/20 bg-amber-500/10 p-4">
+          <AlertTriangle className="mt-0.5 size-5 shrink-0 text-amber-600" />
+          <div className="space-y-1">
+            <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">
+              Couldn&apos;t fill every meal slot
+            </p>
+            <p className="text-muted-foreground text-sm">
+              {unfilled.map((s) => MEAL_LABEL[s.slot]).join(', ')} had no workable match from nearby
+              menus (not a budget shortfall — {formatCurrency(plan.totals.spendInr)} of budget used so
+              far).
+            </p>
           </div>
         </div>
-        <div className="grid grid-cols-2 gap-3 text-sm">
-          {macroTargets.map((target) => (
-            <div key={target.label} className="text-muted-foreground">
-              {target.label}: <span className="text-foreground font-medium">{target.format(target.value)}</span>
-            </div>
-          ))}
+      )}
+
+      <div className="bg-background/60 border-border flex flex-wrap items-baseline justify-between gap-3 rounded-2xl border px-4 py-3.5">
+        <div>
+          <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+            Running total
+          </p>
+          <p className="mt-0.5 text-2xl font-semibold tracking-tight tabular-nums text-[#FC8019]">
+            {formatCurrency(plan.totals.spendInr)}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+          <span className="text-muted-foreground">
+            Calories{' '}
+            <span className="text-foreground font-medium">{formatCalories(plan.totals.calories)}</span>
+          </span>
+          <span className="text-muted-foreground">
+            Protein{' '}
+            <span className="text-foreground font-medium">
+              {formatGrams(plan.totals.proteinGrams)}
+            </span>
+          </span>
+          {plan.multiRestaurant && (
+            <Badge
+              variant="secondary"
+              className="h-5 rounded-md bg-[#FC8019]/15 px-1.5 text-[10px] font-semibold text-[#FC8019]"
+            >
+              {plan.restaurantCount} restaurants today
+            </Badge>
+          )}
         </div>
       </div>
 
       <div className="space-y-3">
         {slots.map(({ slot, meal }) => (
-          <MealSlotCard key={slot} slot={slot} meal={meal} />
+          <MealSlotCard key={slot} slot={slot} meal={meal} reason={unfilledReasons[slot]} />
         ))}
       </div>
     </section>
