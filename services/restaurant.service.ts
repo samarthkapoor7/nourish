@@ -313,10 +313,13 @@ async function applySwiggyFoodCoupon(
  * exported - the only sanctioned entry point is confirmAndPlaceSwiggyOrder,
  * which requires the caller to have just shown the user the cart and
  * received explicit confirmation.
+ *
+ * Swiggy Builders Club v1 is COD-only. Always pass an explicit paymentMethod
+ * — omitting it now fails with "No payment method selected".
  */
 async function placeSwiggyFoodOrder(
   addressId: string,
-  paymentMethod?: string,
+  paymentMethod: string,
 ): Promise<SwiggyPlaceFoodOrderResult> {
   return withSwiggySession(async (accessToken) => {
     const data = await callSwiggyTool<unknown>(
@@ -327,6 +330,19 @@ async function placeSwiggyFoodOrder(
     );
     return (data ?? {}) as SwiggyPlaceFoodOrderResult;
   });
+}
+
+/** Prefer Cash (COD) from cart methods; Swiggy rejects the literal "COD" string. */
+export function resolveCodPaymentMethod(available?: string[]): string {
+  const methods = (available ?? []).map((method) => method.trim()).filter(Boolean);
+  const cashExact = methods.find((method) => /^cash$/i.test(method));
+  if (cashExact) return cashExact;
+
+  const cashLike = methods.find(
+    (method) => /cash\s*on\s*delivery/i.test(method) || /^cod$/i.test(method) || /cash/i.test(method),
+  );
+  // Swiggy MCP: use "Cash" for cash on delivery — "COD" is rejected as unsupported.
+  return cashLike && !/^cod$/i.test(cashLike) ? cashLike : 'Cash';
 }
 
 export interface OrderableMeal {
@@ -392,10 +408,13 @@ export async function buildSwiggyCartForMeal(
  * call this from a route that has just shown the user the real cart total,
  * delivery address, and payment method and received an explicit confirm -
  * place_food_order is not idempotent and not reversible here.
+ *
+ * Always places with Cash on Delivery (`paymentMethod: "Cash"`) — Swiggy Builders Club v1.
+ * Do not send `"COD"`; Swiggy rejects that string and expects `"Cash"` or `"UPI"`.
  */
 export async function confirmAndPlaceSwiggyOrder(
   expectedRestaurantId: string,
-): Promise<{ cart: SwiggyFoodCartResult; order: SwiggyPlaceFoodOrderResult }> {
+): Promise<{ cart: SwiggyFoodCartResult; order: SwiggyPlaceFoodOrderResult; paymentMethod: string }> {
   const addressId = await resolveSwiggyAddressId();
 
   // Re-fetch immediately before placing - cart state is server-side truth
@@ -415,8 +434,8 @@ export async function confirmAndPlaceSwiggyOrder(
     throw new SwiggyCartCapExceededError(total, SWIGGY_FOOD_CART_CAP_INR);
   }
 
-  const paymentMethod = cart.availablePaymentMethods?.[0];
+  const paymentMethod = resolveCodPaymentMethod(cart.availablePaymentMethods);
   const order = await placeSwiggyFoodOrder(addressId, paymentMethod);
 
-  return { cart, order };
+  return { cart, order, paymentMethod };
 }

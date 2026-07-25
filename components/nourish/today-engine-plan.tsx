@@ -20,10 +20,9 @@ import {
   isSwiggyCartCapError,
   useBuildSwiggyFoodCart,
   usePlaceSwiggyOrder,
-  useSwiggyStatus,
-  useTodayPlan,
   type SwiggyFoodCartResponse,
 } from '@/hooks/use-swiggy';
+import { useEngineTodayPlan } from '@/hooks/use-engine-today';
 import type { RankedMeal } from '@/lib/engine/types';
 import { formatCalories, formatCurrency, formatGrams } from '@/utils/format';
 
@@ -198,11 +197,12 @@ function MealSlotCard({
                     : formatCurrency(meal.price)}
                 </span>
               </div>
-              {cartState.cart.availablePaymentMethods && cartState.cart.availablePaymentMethods.length > 0 && (
-                <p className="text-muted-foreground text-xs">
-                  Payment: {cartState.cart.availablePaymentMethods[0]}
-                </p>
-              )}
+              <p className="text-muted-foreground text-xs">
+                Payment: Cash on Delivery
+                {cartState.cart.availablePaymentMethods?.[0]
+                  ? ` · ${cartState.cart.availablePaymentMethods[0]}`
+                  : ' · Cash'}
+              </p>
             </div>
           )}
 
@@ -221,15 +221,20 @@ function MealSlotCard({
 }
 
 export function TodayEnginePlan() {
-  const statusQuery = useSwiggyStatus();
-  const connected = statusQuery.data?.connected ?? false;
-  const planQuery = useTodayPlan(connected, 'high protein');
+  const {
+    connected,
+    statusQuery,
+    plan,
+    planLoading,
+    planError,
+    planErrorValue,
+    refetchPlan,
+  } = useEngineTodayPlan();
 
-  if (statusQuery.isLoading) return <CardSkeleton />;
-
+  // Don't block the page on Swiggy status — show connect CTA until confirmed connected.
   if (!connected) {
     return (
-      <section className="space-y-5">
+      <section className="flex h-full flex-col space-y-5">
         <div>
           <p className="text-brand text-xs font-semibold tracking-[0.12em] uppercase">Your day</p>
           <h2 className="font-heading mt-1 text-2xl font-semibold tracking-tight">Today&apos;s plan</h2>
@@ -237,17 +242,20 @@ export function TodayEnginePlan() {
             Connect Swiggy to generate a real, optimized plan
           </p>
         </div>
-        <SwiggyConnectPrompt
-          title="Connect Swiggy to build today's plan"
-          message="The planning engine needs your Swiggy account to see real nearby restaurants, menus, and delivery times."
-        />
+        <div className="flex-1">
+          <SwiggyConnectPrompt
+            title="Connect Swiggy to build today's plan"
+            message="The planning engine needs your Swiggy account to see real nearby restaurants, menus, and delivery times."
+          />
+        </div>
       </section>
     );
   }
 
-  if (planQuery.isLoading) return <CardSkeleton />;
+  if (statusQuery.isFetching && statusQuery.data === undefined) return <CardSkeleton />;
+  if (planLoading) return <CardSkeleton />;
 
-  if (planQuery.isError) {
+  if (planError) {
     return (
       <section className="space-y-5">
         <div>
@@ -255,12 +263,14 @@ export function TodayEnginePlan() {
           <h2 className="font-heading mt-1 text-2xl font-semibold tracking-tight">Today&apos;s plan</h2>
           <p className="text-muted-foreground mt-1 text-sm">Could not generate today&apos;s plan</p>
         </div>
-        <ErrorState message={planQuery.error.message} onRetry={() => planQuery.refetch()} />
+        <ErrorState
+          message={planErrorValue instanceof Error ? planErrorValue.message : 'Plan request failed'}
+          onRetry={() => refetchPlan()}
+        />
       </section>
     );
   }
 
-  const plan = planQuery.data?.plan;
   if (!plan) return null;
 
   const slots: Array<{ slot: (typeof SLOT_ORDER)[number]; meal?: RankedMeal }> = SLOT_ORDER.map(

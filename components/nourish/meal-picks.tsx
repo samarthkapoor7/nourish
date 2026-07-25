@@ -294,11 +294,12 @@ function DishCard({ meal }: { meal: MealRecommendation }) {
                     : formatCurrency(meal.price)}
                 </span>
               </div>
-              {cartState.cart.availablePaymentMethods && cartState.cart.availablePaymentMethods.length > 0 && (
-                <p className="text-muted-foreground text-xs">
-                  Payment: {cartState.cart.availablePaymentMethods[0]}
-                </p>
-              )}
+              <p className="text-muted-foreground text-xs">
+                Payment: Cash on Delivery
+                {cartState.cart.availablePaymentMethods?.[0]
+                  ? ` · ${cartState.cart.availablePaymentMethods[0]}`
+                  : ' · Cash'}
+              </p>
             </div>
           )}
 

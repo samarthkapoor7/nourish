@@ -239,7 +239,7 @@ export interface SwiggyApplyFoodCouponParams {
 
 export interface SwiggyPlaceFoodOrderParams {
   addressId: string;
-  /** Auto-defaults server-side if omitted; only pass one of availablePaymentMethods. */
+  /** Auto-defaults to COD if omitted; only pass one of availablePaymentMethods. */
   paymentMethod?: string;
 }
 

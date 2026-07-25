@@ -45,6 +45,7 @@ export interface SwiggyOrderRequestInput {
 export interface SwiggyPlaceOrderResponse {
   cart: SwiggyFoodCartResponse['cart'];
   order: { orderId?: string; message?: string };
+  paymentMethod?: string;
 }
 
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
@@ -89,13 +90,47 @@ export function useSwiggyRestaurants(enabled: boolean, query?: string) {
 }
 
 /** Runs the real planning engine (lib/engine/orchestrator.ts) for today's optimized plan. Read-only - never builds a cart or places an order. */
-export function useTodayPlan(enabled: boolean, query?: string, vegOnly?: boolean) {
+export function useTodayPlan(
+  enabled: boolean,
+  options?: {
+    query?: string;
+    vegOnly?: boolean;
+    calories?: number;
+    proteinGrams?: number;
+    carbsGrams?: number;
+    fatGrams?: number;
+    budgetInr?: number;
+  },
+) {
+  const query = options?.query;
+  const vegOnly = options?.vegOnly ?? false;
+  const calories = options?.calories;
+  const proteinGrams = options?.proteinGrams;
+  const carbsGrams = options?.carbsGrams;
+  const fatGrams = options?.fatGrams;
+  const budgetInr = options?.budgetInr;
+
   const params = new URLSearchParams();
   if (query) params.set('query', query);
   if (vegOnly) params.set('vegOnly', 'true');
+  if (calories) params.set('calories', String(calories));
+  if (proteinGrams) params.set('protein', String(proteinGrams));
+  if (carbsGrams) params.set('carbs', String(carbsGrams));
+  if (fatGrams) params.set('fat', String(fatGrams));
+  if (budgetInr) params.set('budget', String(budgetInr));
 
   return useQuery({
-    queryKey: ['agent', 'today', query ?? 'default', vegOnly ?? false],
+    queryKey: [
+      'agent',
+      'today',
+      query ?? 'default',
+      vegOnly,
+      calories ?? null,
+      proteinGrams ?? null,
+      carbsGrams ?? null,
+      fatGrams ?? null,
+      budgetInr ?? null,
+    ],
     queryFn: () => fetchJson<EngineRunResult>(`/api/agent/today?${params}`),
     enabled,
   });

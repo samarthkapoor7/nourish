@@ -400,12 +400,49 @@ function asRecord(data: unknown): Record<string, unknown> {
 }
 
 /**
- * Cart/coupon payload shapes aren't pinned to a strict schema in the docs,
- * so this just guarantees an object (never throws on a stray primitive) and
- * leaves field access to callers via the loose SwiggyFoodCartResult type.
+ * Cart/coupon payload shapes aren't pinned to a strict schema in the docs.
+ * Normalize payment methods from common field names so order placement can
+ * always pick COD explicitly.
  */
 export function normalizeFoodCartPayload(data: unknown): SwiggyFoodCartResult {
-  return asRecord(data) as SwiggyFoodCartResult;
+  const record = asRecord(data);
+  const nested = asRecord(record.data);
+
+  const paymentCandidates = [
+    record.availablePaymentMethods,
+    record.available_payment_methods,
+    record.paymentMethods,
+    record.payment_methods,
+    nested.availablePaymentMethods,
+    nested.available_payment_methods,
+    nested.paymentMethods,
+  ];
+
+  let availablePaymentMethods: string[] | undefined;
+  for (const candidate of paymentCandidates) {
+    if (!Array.isArray(candidate)) continue;
+    const methods = candidate
+      .map((item) => {
+        if (typeof item === 'string') return item.trim();
+        if (item && typeof item === 'object') {
+          const row = item as Record<string, unknown>;
+          const value = row.method ?? row.paymentMethod ?? row.code ?? row.id ?? row.name;
+          return typeof value === 'string' ? value.trim() : '';
+        }
+        return '';
+      })
+      .filter(Boolean);
+    if (methods.length > 0) {
+      availablePaymentMethods = uniqueStrings(methods);
+      break;
+    }
+  }
+
+  return {
+    ...record,
+    ...nested,
+    availablePaymentMethods,
+  } as SwiggyFoodCartResult;
 }
 
 export function normalizeFoodCouponsPayload(data: unknown): SwiggyFetchFoodCouponsResult {

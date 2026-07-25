@@ -31,8 +31,8 @@ export async function POST(request: Request) {
       );
     }
 
-    const { cart, order } = await confirmAndPlaceSwiggyOrder(body.restaurantId);
-    return NextResponse.json({ cart, order });
+    const { cart, order, paymentMethod } = await confirmAndPlaceSwiggyOrder(body.restaurantId);
+    return NextResponse.json({ cart, order, paymentMethod });
   } catch (error) {
     return handleSwiggyRouteError(error);
   }
